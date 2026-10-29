@@ -38,7 +38,7 @@ public static class NetworkAccess
             || host.Equals("::1", StringComparison.OrdinalIgnoreCase);
     }
 
-    /// <summary>Configured key wins. Otherwise the file, or a new one written beside the cache.</summary>
+    /// <summary>Configured key wins. Otherwise the file, or a new one written into the cache folder.</summary>
     public static string LoadOrCreateKey(string directory, string? configured)
     {
         if (!string.IsNullOrWhiteSpace(configured))

@@ -11,7 +11,6 @@ namespace MediaTagger.API.Services;
 /// </summary>
 public class ExifCache : IDisposable
 {
-    private const string CacheFolderName = ".cache";
     private const string DatabaseFileName = "exif.db";
 
     private readonly SqliteConnection _connection;
@@ -33,7 +32,7 @@ public class ExifCache : IDisposable
     public ExifCache(CacheLocator locator, ILogger<ExifCache> logger)
     {
         _logger = logger;
-        var path = locator.GetFilePath(CacheFolderName, DatabaseFileName);
+        var path = locator.GetFilePath(DatabaseFileName);
 
         _connection = new SqliteConnection(new SqliteConnectionStringBuilder
         {

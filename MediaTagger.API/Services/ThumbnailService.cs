@@ -17,8 +17,9 @@ public class ThumbnailService
     private const string TempSuffix = ".part.jpg";
     /// <summary>Matches every in-progress file, including the two-pass intermediate.</summary>
     private const string TempGlob = "*.part*.jpg";
-    /// <summary>Cache folder name, created next to the solution root.</summary>
-    private const string CacheFolderName = ".thumbnails";
+    /// <summary>Folder in the cache; earlier versions kept it beside it as <see cref="FormerFolderName"/>.</summary>
+    private const string CacheFolderName = "thumbnails";
+    private const string FormerFolderName = ".thumbnails";
     /// <summary>How much of an FFmpeg error to keep when logging it.</summary>
     private const int ErrorTailLength = 400;
     /// <summary>
@@ -48,7 +49,7 @@ public class ThumbnailService
     public ThumbnailService(ILogger<ThumbnailService> logger, CacheLocator locator, IConfiguration config)
     {
         _logger = logger;
-        _cacheDir = locator.GetDirectory(CacheFolderName);
+        _cacheDir = locator.GetDirectory(CacheFolderName, FormerFolderName);
         _logger.LogInformation("Thumbnail cache: {Path}", _cacheDir);
         CleanupStaleTempFiles();
         _ = Task.Run(TrimCache);

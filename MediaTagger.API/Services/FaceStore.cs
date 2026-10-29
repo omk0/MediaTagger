@@ -31,7 +31,6 @@ public sealed record StoredFileFaces(long Size, long Mtime, int Width, int Heigh
 /// </summary>
 public class FaceStore : IDisposable
 {
-    private const string CacheFolderName = ".cache";
     private const string DatabaseFileName = "faces.db";
     private const string RescanKey = "rescan_since";
     /// <summary>
@@ -59,7 +58,7 @@ public class FaceStore : IDisposable
     public FaceStore(CacheLocator locator, ILogger<FaceStore> logger)
     {
         _logger = logger;
-        var path = locator.GetFilePath(CacheFolderName, DatabaseFileName);
+        var path = locator.GetFilePath(DatabaseFileName);
 
         _connection = new SqliteConnection(new SqliteConnectionStringBuilder
         {
