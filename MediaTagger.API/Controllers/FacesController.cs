@@ -30,14 +30,26 @@ public class FacesController : ControllerBase
         _recognition = recognition;
     }
 
-    /// <summary>Starts finding faces across the library; files already done are skipped.</summary>
+    /// <summary>
+    /// Starts finding faces across the library. By default files already done are skipped;
+    /// <c>kind=All</c> redoes every one, <c>kind=Deep</c> looks closer where nobody was found.
+    /// </summary>
     [HttpPost("scan")]
-    public ActionResult<FaceScanStatus> Scan([FromQuery] string[] rootPath)
+    public ActionResult<FaceScanStatus> Scan([FromQuery] string[] rootPath, [FromQuery] FaceScanKind kind = FaceScanKind.New)
     {
         var roots = FileSystemService.Collapse(rootPath);
         if (roots.Length == 0) return BadRequest("Folder not found");
-        _indexer.Start(roots);
+        _indexer.Start(roots, kind);
         return Ok(_indexer.Status());
+    }
+
+    /// <summary>How many files a full rescan and a deep look would each go over.</summary>
+    [HttpGet("plan")]
+    public async Task<ActionResult<FaceScanPlan>> Plan([FromQuery] string[] rootPath)
+    {
+        var roots = FileSystemService.Collapse(rootPath);
+        if (roots.Length == 0) return BadRequest("Folder not found");
+        return Ok(await Task.Run(() => _indexer.Plan(roots)));
     }
 
     [HttpPost("stop")]
@@ -163,6 +175,24 @@ public class FacesController : ControllerBase
     {
         foreach (var item in items.Where(i => !string.IsNullOrWhiteSpace(i.Person)))
             _store.Reject(item.FaceId, item.Person.Trim());
+        return Ok(items.Count);
+    }
+
+    /// <summary>Every face turned down as someone, grouped by person.</summary>
+    [HttpGet("rejections")]
+    public async Task<ActionResult<List<PersonSuggestions>>> Rejections([FromQuery] string[] rootPath)
+    {
+        var roots = FileSystemService.Collapse(rootPath);
+        if (roots.Length == 0) return BadRequest("Folder not found");
+        return Ok(await _recognition.GetRejectionsAsync(roots));
+    }
+
+    /// <summary>Takes back rejections: the faces may be suggested as those people again.</summary>
+    [HttpPost("unreject")]
+    public ActionResult<int> Unreject([FromBody] List<FaceDecision> items)
+    {
+        foreach (var item in items.Where(i => !string.IsNullOrWhiteSpace(i.Person)))
+            _store.Unreject(item.FaceId, item.Person.Trim());
         return Ok(items.Count);
     }
 }

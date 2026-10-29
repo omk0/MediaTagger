@@ -167,13 +167,20 @@ export interface BulkTagsRequest {
   photographer?: string
 }
 
+/** What a face scan goes over: new files, every file again, or a closer look where nobody was found. */
+export type FaceScanKind = 'New' | 'All' | 'Deep'
 export interface FaceScanStatus {
   available: boolean
   active: boolean
+  kind: FaceScanKind
   root: string
   processed: number
   total: number
+  /** A full rescan was stopped partway and can be carried on. */
+  rescanPending: boolean
 }
+/** Files a full rescan (or what is left of one) and a deep look would each go over. */
+export interface FaceScanPlan { all: number; deep: number; rescanPending: boolean }
 /** Where a face is: a box relative (0..1) to the picture, and for a video the frame (seconds in) it is on. */
 export interface FaceBox { x: number; y: number; w: number; h: number; time?: number | null }
 /** A face in a file. Width/height are the pixels the box was measured on. */
@@ -280,8 +287,11 @@ export const mediaApi = {
 
 export const facesApi = {
   // Idempotent: files already analysed are skipped, so this is safe to call on every open.
-  scan: (roots: string | string[]) =>
-    api.post<FaceScanStatus>('/faces/scan', null, { params: rootQuery(roots) }),
+  // 'All' and 'Deep' go over files again; asking for new ones meanwhile leaves them running.
+  scan: (roots: string | string[], kind: FaceScanKind = 'New') =>
+    api.post<FaceScanStatus>('/faces/scan', null, { params: rootQuery(roots, { kind }) }),
+  plan: (roots: string | string[]) =>
+    api.get<FaceScanPlan>('/faces/plan', { params: rootQuery(roots) }),
   stop: () => api.post<FaceScanStatus>('/faces/stop'),
   status: () => api.get<FaceScanStatus>('/faces/status'),
   // Loads the models if they are not loaded yet, so the first call can take a second.
@@ -298,6 +308,11 @@ export const facesApi = {
     api.post<number>('/faces/accept', { items, applyTags }),
   reject: (items: FaceDecision[]) =>
     api.post<number>('/faces/reject', items),
+  // Faces turned down as someone, by person; score is how alike they look now.
+  rejections: (roots: string | string[]) =>
+    api.get<PersonSuggestions[]>('/faces/rejections', { params: rootQuery(roots) }),
+  unreject: (items: FaceDecision[]) =>
+    api.post<number>('/faces/unreject', items),
   // One name, or several folded into one. Tags under the roots and confirmed faces both move.
   renamePeople: (roots: string | string[], from: string[], to: string) =>
     api.post<number>('/faces/people', { rootPaths: asRoots(roots), from, to }),
