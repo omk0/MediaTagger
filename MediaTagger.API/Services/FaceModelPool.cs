@@ -17,13 +17,31 @@ public sealed class FaceModelPool
     {
         public required IFaceDetectorWithLandmarks Detector { get; init; }
         public required IFaceEmbeddingsGenerator Embedder { get; init; }
+        public required Func<IFaceDetectorWithLandmarks> CreateDetailDetector { get; init; }
+
+        private IFaceDetectorWithLandmarks? _detail;
+
+        /// <summary>
+        /// The same detector, fed a bigger picture: <see cref="Detector"/> shrinks every
+        /// picture to 640 px first, which loses faces a few dozen pixels across. Only the
+        /// deep scan needs it, so it is made on first use. A copy is used by one picture
+        /// at a time, so this needs no lock.
+        /// </summary>
+        public IFaceDetectorWithLandmarks DetailDetector => _detail ??= CreateDetailDetector();
 
         public void Dispose()
         {
             (Detector as IDisposable)?.Dispose();
             (Embedder as IDisposable)?.Dispose();
+            if (!ReferenceEquals(_detail, Detector)) (_detail as IDisposable)?.Dispose();
         }
     }
+
+    /// <summary>
+    /// Longest edge <see cref="Models.DetailDetector"/> looks at. Past this it found no
+    /// more faces on sample photos, and took as long as at 2560.
+    /// </summary>
+    public const int DetailInputSize = 1920;
 
     /// <summary>A borrowed copy; disposing it gives it back.</summary>
     public sealed class Lease : IDisposable
@@ -169,26 +187,48 @@ public sealed class FaceModelPool
     /// </summary>
     private Models Create(bool gpu)
     {
-        using var cpu = new SessionOptions { IntraOpNumThreads = _modelThreads, InterOpNumThreads = 1 };
-        using var card = new SessionOptions();
-        if (gpu)
-        {
-            // DirectML runs the graph itself; ONNX Runtime's memory planning and
-            // parallel execution get in its way.
-            card.EnableMemoryPattern = false;
-            card.ExecutionMode = ExecutionMode.ORT_SEQUENTIAL;
-            card.AppendExecutionProvider_DML(0);
-        }
+        using var cpu = CpuOptions();
+        using var detection = gpu ? CardOptions() : CpuOptions();
 
-        var detector = FaceAiSharpBundleFactory.CreateFaceDetectorWithLandmarks(gpu ? card : cpu);
+        var detector = FaceAiSharpBundleFactory.CreateFaceDetectorWithLandmarks(detection);
         try
         {
-            return new Models { Detector = detector, Embedder = FaceAiSharpBundleFactory.CreateFaceEmbeddingsGenerator(cpu) };
+            return new Models
+            {
+                Detector = detector,
+                Embedder = FaceAiSharpBundleFactory.CreateFaceEmbeddingsGenerator(cpu),
+                CreateDetailDetector = () => CreateDetailDetector(detector, gpu)
+            };
         }
         catch
         {
             (detector as IDisposable)?.Dispose();
             throw;
         }
+    }
+
+    private IFaceDetectorWithLandmarks CreateDetailDetector(IFaceDetectorWithLandmarks detector, bool gpu)
+    {
+        // The bundle only makes the 640 px kind; the model takes any size, so the
+        // same file is opened again with a bigger limit.
+        if (detector is not ScrfdDetector scrfd) return detector;
+        using var options = gpu ? CardOptions() : CpuOptions();
+        return new ScrfdDetector(scrfd.Options with { MaximumInputSize = new SixLabors.ImageSharp.Size(DetailInputSize) },
+            options);
+    }
+
+    private SessionOptions CpuOptions() => new() { IntraOpNumThreads = _modelThreads, InterOpNumThreads = 1 };
+
+    private static SessionOptions CardOptions()
+    {
+        var card = new SessionOptions
+        {
+            // DirectML runs the graph itself; ONNX Runtime's memory planning and
+            // parallel execution get in its way.
+            EnableMemoryPattern = false,
+            ExecutionMode = ExecutionMode.ORT_SEQUENTIAL
+        };
+        card.AppendExecutionProvider_DML(0);
+        return card;
     }
 }

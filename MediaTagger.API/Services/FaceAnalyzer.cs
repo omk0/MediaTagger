@@ -3,6 +3,8 @@ using ImageMagick;
 using MediaTagger.API.Models;
 using SixLabors.ImageSharp;
 using SixLabors.ImageSharp.PixelFormats;
+using SixLabors.ImageSharp.Processing;
+using SixLabors.ImageSharp.Processing.Processors.Normalization;
 
 namespace MediaTagger.API.Services;
 
@@ -18,10 +20,33 @@ public class FaceAnalyzer : IDisposable
     /// still has some pixels, small enough that decoding stays the cheap part.
     /// </summary>
     private const int AnalysisSize = 1280;
+    /// <summary>
+    /// The deep scan decodes bigger: <see cref="MinFaceSide"/> counts real pixels, so a face
+    /// in the back of a group shot gets through once there are more of them.
+    /// </summary>
+    private const int DeepAnalysisSize = 2560;
     /// <summary>Faces smaller than this (px, at analysis size) give embeddings too noisy to trust.</summary>
     private const float MinFaceSide = 36;
     private const float MinConfidence = 0.6f;
     private const int MinFrames = 3;
+    /// <summary>Two boxes overlapping this much (intersection over union) are one face seen twice.</summary>
+    private const float SameFaceOverlap = 0.4f;
+
+    /// <summary>
+    /// Method of the deep scan, above every video mode: whatever the settings, a file
+    /// looked at this way is not redone by an ordinary scan.
+    /// </summary>
+    public const int DeepMethod = 4;
+
+    private static readonly RotateMode[] Turns = { RotateMode.Rotate90, RotateMode.Rotate180, RotateMode.Rotate270 };
+
+    /// <summary>Contrast evened out tile by tile, so a face in shadow stands out as much as the sky beside it.</summary>
+    private static readonly HistogramEqualizationOptions EvenLight = new()
+    {
+        Method = HistogramEqualizationMethod.AdaptiveTileInterpolation,
+        ClipHistogram = true,
+        NumberOfTiles = 8
+    };
 
     /// <summary>
     /// How a file was analysed; a higher number saw more of it. A video stored with a
@@ -121,19 +146,26 @@ public class FaceAnalyzer : IDisposable
 
     public sealed record Result(int Width, int Height, List<DetectedFace> Faces);
 
-    /// <summary>Faces in the file, or an empty result when it cannot be read at all.</summary>
-    public async Task<Result> AnalyzeAsync(string filePath, bool isVideo, VideoFaceMode mode, CancellationToken cancel)
+    /// <summary>
+    /// Faces in the file, or an empty result when it cannot be read at all. A
+    /// <paramref name="deep"/> look takes several times longer; see <see cref="DetectDeepAsync"/>.
+    /// </summary>
+    public async Task<Result> AnalyzeAsync(string filePath, bool isVideo, VideoFaceMode mode, bool deep,
+        CancellationToken cancel)
     {
         if (!Available) throw new InvalidOperationException("Face models are not available");
-        if (isVideo && mode is VideoFaceMode.Frames or VideoFaceMode.Detailed)
+        if (isVideo && (deep || mode is VideoFaceMode.Frames or VideoFaceMode.Detailed))
         {
-            var video = await AnalyzeVideoAsync(filePath, mode, cancel);
+            var video = await AnalyzeVideoAsync(filePath, deep ? VideoFaceMode.Detailed : mode, deep, cancel);
             if (video != null) return video;
         }
 
-        using var image = await LoadAsync(filePath, isVideo, cancel);
+        using var image = await LoadAsync(filePath, isVideo, deep ? DeepAnalysisSize : AnalysisSize, cancel);
         if (image == null) return new Result(0, 0, new());
-        return new Result(image.Width, image.Height, await DetectAsync(image, null, cancel));
+        var faces = deep
+            ? await DetectDeepAsync(image, null, turns: !isVideo, cancel)
+            : await DetectAsync(image, null, cancel);
+        return new Result(image.Width, image.Height, faces);
     }
 
     /// <summary>
@@ -141,7 +173,7 @@ public class FaceAnalyzer : IDisposable
     /// per person. Null when no frame could be grabbed, so the caller can fall back to
     /// the cover frame the grid shows.
     /// </summary>
-    private async Task<Result?> AnalyzeVideoAsync(string filePath, VideoFaceMode mode, CancellationToken cancel)
+    private async Task<Result?> AnalyzeVideoAsync(string filePath, VideoFaceMode mode, bool deep, CancellationToken cancel)
     {
         var duration = await _thumbnails.GetVideoDurationAsync(filePath);
         if (duration <= 0) return null;
@@ -151,7 +183,7 @@ public class FaceAnalyzer : IDisposable
         foreach (var seconds in SampleTimes(duration, mode))
         {
             cancel.ThrowIfCancellationRequested();
-            var jpeg = await _thumbnails.GrabVideoFrameAsync(filePath, seconds, AnalysisSize, cancel);
+            var jpeg = await _thumbnails.GrabVideoFrameAsync(filePath, seconds, deep ? DeepAnalysisSize : AnalysisSize, cancel);
             if (jpeg == null) continue;
 
             Image<Rgb24> image;
@@ -164,7 +196,11 @@ public class FaceAnalyzer : IDisposable
             using (image)
             {
                 (width, height) = (image.Width, image.Height);
-                frames.Add(await DetectAsync(image, seconds, cancel));
+                // Phones store which way up a clip goes and FFmpeg applies it; turning
+                // every frame three more ways would cost a lot for little.
+                frames.Add(deep
+                    ? await DetectDeepAsync(image, seconds, turns: false, cancel)
+                    : await DetectAsync(image, seconds, cancel));
             }
         }
 
@@ -189,52 +225,140 @@ public class FaceAnalyzer : IDisposable
     {
         using var lease = await RentAsync(cancel);
         var models = lease.Models;
-        var detected = models.Detector.DetectFaces(image);
 
         var faces = new List<DetectedFace>();
-        foreach (var face in detected)
+        foreach (var face in models.Detector.DetectFaces(image).Where(IsWorthDescribing))
         {
             cancel.ThrowIfCancellationRequested();
-            if ((face.Confidence ?? 0) < MinConfidence || face.Landmarks == null) continue;
-            if (Math.Min(face.Box.Width, face.Box.Height) < MinFaceSide) continue;
+            faces.Add(Describe(models, image, face, seconds));
+        }
+        return faces;
+    }
 
-            float[] embedding;
-            using (var aligned = image.Clone())
-            {
-                models.Embedder.AlignFaceUsingLandmarks(aligned, face.Landmarks);
-                embedding = models.Embedder.GenerateEmbedding(aligned);
-            }
+    /// <summary>
+    /// Several looks at one picture, for files where the usual one found nobody: at a
+    /// bigger size, for faces too small to survive the shrink to 640 px; with its
+    /// brightness evened out, for dark rooms and faces against the light; and turned on
+    /// its side and upside down, for photos stored sideways and people lying down. A
+    /// face seen by several looks is kept once, from the surest of them.
+    /// </summary>
+    private async Task<List<DetectedFace>> DetectDeepAsync(Image<Rgb24> image, double? seconds, bool turns,
+        CancellationToken cancel)
+    {
+        using var lease = await RentAsync(cancel);
+        var models = lease.Models;
+        using var even = image.Clone(x => x.HistogramEqualization(EvenLight));
 
-            // Boxes may poke past the edge; clamp them so crops in the UI stay inside the picture.
-            var x = Math.Clamp(face.Box.X / image.Width, 0, 1);
-            var y = Math.Clamp(face.Box.Y / image.Height, 0, 1);
-            var w = Math.Clamp(face.Box.Right / image.Width, 0, 1) - x;
-            var h = Math.Clamp(face.Box.Bottom / image.Height, 0, 1) - y;
-            faces.Add(new DetectedFace(x, y, w, h, face.Confidence ?? 0, Normalize(embedding), seconds));
+        // Each face with the picture it was seen on, which is the one it is described from.
+        var seen = new List<(FaceDetectorResult Face, Image<Rgb24> Picture)>();
+        void Look(IFaceDetectorWithLandmarks detector, Image<Rgb24> picture)
+        {
+            cancel.ThrowIfCancellationRequested();
+            seen.AddRange(detector.DetectFaces(picture).Select(face => (face, picture)));
         }
 
+        Look(models.Detector, image);
+        Look(models.DetailDetector, image);
+        Look(models.Detector, even);
+        if (turns)
+            foreach (var turn in Turns)
+            {
+                cancel.ThrowIfCancellationRequested();
+                using var turned = image.Clone(x => x.Rotate(turn));
+                // Alignment goes by the landmarks, so the upright picture describes the face just as well.
+                seen.AddRange(models.Detector.DetectFaces(turned)
+                    .Select(face => (Unturn(face, turn, image.Width, image.Height), image)));
+            }
+
+        var kept = new List<(FaceDetectorResult Face, Image<Rgb24> Picture)>();
+        foreach (var candidate in seen.Where(s => IsWorthDescribing(s.Face)).OrderByDescending(s => s.Face.Confidence))
+            if (kept.All(k => Overlap(k.Face.Box, candidate.Face.Box) < SameFaceOverlap))
+                kept.Add(candidate);
+
+        var faces = new List<DetectedFace>();
+        foreach (var (face, picture) in kept)
+        {
+            cancel.ThrowIfCancellationRequested();
+            faces.Add(Describe(models, picture, face, seconds));
+        }
         return faces;
+    }
+
+    private static bool IsWorthDescribing(FaceDetectorResult face) =>
+        (face.Confidence ?? 0) >= MinConfidence && face.Landmarks != null
+        && Math.Min(face.Box.Width, face.Box.Height) >= MinFaceSide;
+
+    /// <summary>The face's embedding, and its box relative to the picture.</summary>
+    private static DetectedFace Describe(FaceModelPool.Models models, Image<Rgb24> image, FaceDetectorResult face,
+        double? seconds)
+    {
+        float[] embedding;
+        using (var aligned = image.Clone())
+        {
+            models.Embedder.AlignFaceUsingLandmarks(aligned, face.Landmarks!);
+            embedding = models.Embedder.GenerateEmbedding(aligned);
+        }
+
+        // Boxes may poke past the edge; clamp them so crops in the UI stay inside the picture.
+        var x = Math.Clamp(face.Box.X / image.Width, 0, 1);
+        var y = Math.Clamp(face.Box.Y / image.Height, 0, 1);
+        var w = Math.Clamp(face.Box.Right / image.Width, 0, 1) - x;
+        var h = Math.Clamp(face.Box.Bottom / image.Height, 0, 1) - y;
+        return new DetectedFace(x, y, w, h, face.Confidence ?? 0, Normalize(embedding), seconds);
+    }
+
+    /// <summary>
+    /// A point seen on the picture turned clockwise by <paramref name="turn"/>, put back
+    /// where it is on the upright <paramref name="width"/> × <paramref name="height"/> one.
+    /// </summary>
+    public static PointF Unturn(PointF point, RotateMode turn, int width, int height) => turn switch
+    {
+        // A quarter turn puts (x, y) at (height - y, x).
+        RotateMode.Rotate90 => new PointF(point.Y, height - point.X),
+        RotateMode.Rotate180 => new PointF(width - point.X, height - point.Y),
+        RotateMode.Rotate270 => new PointF(width - point.Y, point.X),
+        _ => point
+    };
+
+    private static FaceDetectorResult Unturn(FaceDetectorResult face, RotateMode turn, int width, int height)
+    {
+        var a = Unturn(new PointF(face.Box.Left, face.Box.Top), turn, width, height);
+        var b = Unturn(new PointF(face.Box.Right, face.Box.Bottom), turn, width, height);
+        var box = RectangleF.FromLTRB(Math.Min(a.X, b.X), Math.Min(a.Y, b.Y), Math.Max(a.X, b.X), Math.Max(a.Y, b.Y));
+        var landmarks = face.Landmarks?.Select(p => Unturn(p, turn, width, height)).ToList();
+        return new FaceDetectorResult(box, landmarks, face.Confidence);
+    }
+
+    /// <summary>Intersection over union of two boxes.</summary>
+    private static float Overlap(RectangleF a, RectangleF b)
+    {
+        var shared = RectangleF.Intersect(a, b);
+        if (shared.Width <= 0 || shared.Height <= 0) return 0;
+        var common = shared.Width * shared.Height;
+        return common / (a.Width * a.Height + b.Width * b.Height - common);
     }
 
     /// <summary>
     /// Decodes in process when Magick can, which is most photos. Videos, and anything it
     /// refuses, go through the thumbnail service — the same converter the grid relies on.
     /// </summary>
-    private async Task<Image<Rgb24>?> LoadAsync(string filePath, bool isVideo, CancellationToken cancel)
+    private async Task<Image<Rgb24>?> LoadAsync(string filePath, bool isVideo, int size, CancellationToken cancel)
     {
         if (!isVideo)
         {
-            try { return await Task.Run(() => Decode(filePath, hintJpegSize: true), cancel); }
+            try { return await Task.Run(() => Decode(filePath, size, hintJpegSize: true), cancel); }
             catch (Exception ex) when (ex is not OperationCanceledException)
             {
                 _logger.LogDebug("In-process decode of {Path} failed: {Msg}", filePath, ex.Message);
             }
         }
 
+        // The usual size even for a deep look: the grid has made this one already, and a
+        // bigger one would only be cached for nothing.
         var converted = await _thumbnails.GetThumbnailPath(filePath, AnalysisSize, cancel);
         if (converted == null) return null;
 
-        try { return await Task.Run(() => Decode(converted, hintJpegSize: false), cancel); }
+        try { return await Task.Run(() => Decode(converted, AnalysisSize, hintJpegSize: false), cancel); }
         catch (Exception ex) when (ex is not OperationCanceledException)
         {
             _logger.LogDebug("Could not read converted frame of {Path}: {Msg}", filePath, ex.Message);
@@ -242,28 +366,29 @@ public class FaceAnalyzer : IDisposable
         }
     }
 
-    private static Image<Rgb24> Decode(string path, bool hintJpegSize)
+    private static Image<Rgb24> Decode(string path, int size, bool hintJpegSize)
     {
         var settings = new MagickReadSettings();
         // Lets the JPEG decoder skip detail that the resize below would discard.
-        if (hintJpegSize) settings.SetDefine(MagickFormat.Jpeg, "size", $"{AnalysisSize}x{AnalysisSize}");
+        if (hintJpegSize) settings.SetDefine(MagickFormat.Jpeg, "size", $"{size}x{size}");
 
         using var magick = new MagickImage(path, settings);
-        return ToAnalysisImage(magick);
+        return ToAnalysisImage(magick, size);
     }
 
+    /// <summary>A video frame, which FFmpeg already scaled to the size asked for.</summary>
     private static Image<Rgb24> Decode(byte[] jpeg)
     {
         using var magick = new MagickImage(jpeg);
-        return ToAnalysisImage(magick);
+        return ToAnalysisImage(magick, int.MaxValue);
     }
 
-    private static Image<Rgb24> ToAnalysisImage(MagickImage magick)
+    private static Image<Rgb24> ToAnalysisImage(MagickImage magick, int size)
     {
         // Face boxes are stored against the upright picture, the same one thumbnails show.
         magick.AutoOrient();
-        if (magick.Width > AnalysisSize || magick.Height > AnalysisSize)
-            magick.Thumbnail(AnalysisSize, AnalysisSize);
+        if (magick.Width > size || magick.Height > size)
+            magick.Thumbnail((uint)size, (uint)size);
         if (magick.HasAlpha) magick.Alpha(AlphaAction.Remove);
 
         var pixels = magick.ToByteArray(MagickFormat.Rgb);

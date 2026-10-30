@@ -30,8 +30,11 @@ interface Props {
   /** One file opens the full editor; several switch to adding tags in bulk. */
   selection: MediaFile[]
   onClose: () => void
-  /** Fired after a bulk add, with what was added, so the grid can apply the same change. */
-  onSaved: (applied: BulkTagsRequest) => void
+  /**
+   * Fired after a bulk add, with what was added, so the grid can apply the same change.
+   * ruleGroups holds, by file, the groups the group rules added on top.
+   */
+  onSaved: (applied: BulkTagsRequest, ruleGroups?: Record<string, string[]>) => void
   /** Fired after a tag chip saved itself, so the grid can catch up without a rescan. */
   onAutoSaved?: (filePath: string, tags: FileTags) => void
   allTags: { people: string[]; groups: string[]; albums: string[]; places: string[] }
@@ -68,7 +71,7 @@ function parseCoordinates(text: string): Coordinates | null {
 }
 
 /** Adds the names not there yet, keeping the existing order and ignoring case-only repeats. */
-function mergePeople(existing: string[], added: string[]): string[] {
+function mergeNames(existing: string[], added: string[]): string[] {
   const known = new Set(existing.map(p => p.toLowerCase()))
   return [...existing, ...added.filter(p => !known.has(p.toLowerCase()))]
 }
@@ -112,7 +115,7 @@ function PeopleField({ value, options, onChange, copied, onCopy }: {
       <Tooltip title={copied.length ? `Вставити: ${copied.join(', ')}` : 'Спершу скопіюйте людей з іншого фото'}>
         <span>
           <IconButton size="small" sx={{ mt: 0.5 }} disabled={!copied.length}
-            onClick={() => onChange(mergePeople(value, copied))}>
+            onClick={() => onChange(mergeNames(value, copied))}>
             <ContentPasteIcon fontSize="small" />
           </IconButton>
         </span>
@@ -142,6 +145,8 @@ export function TagsSidePanel({
   const [dateTakenStr, setDateTakenStr] = useState('')
   const [saving, setSaving] = useState(false)
   const [autoSave, setAutoSave] = useState<SaveState>('idle')
+  // Groups the group rules put on this photo with the last save, to say why they appeared.
+  const [ruleAdded, setRuleAdded] = useState<string[]>([])
   const [bulkPeople, setBulkPeople] = useState<string[]>([])
   const [bulkGroups, setBulkGroups] = useState<string[]>([])
   const [bulkAlbums, setBulkAlbums] = useState<string[]>([])
@@ -156,6 +161,9 @@ export function TagsSidePanel({
   const pending = useRef<{ path: string; tags: FileTags } | null>(null)
   const onAutoSavedRef = useRef(onAutoSaved)
   onAutoSavedRef.current = onAutoSaved
+  // A write can land after the panel moved on to another photo.
+  const shownPath = useRef(file?.filePath)
+  shownPath.current = file?.filePath
 
   // Keyed on the path, not the object: App patches the selected file after an
   // autosave, and re-seeding then would discard whatever is being edited.
@@ -171,6 +179,7 @@ export function TagsSidePanel({
       )
       setDateTakenStr(toDateTimeLocal(file.tags.dateTaken))
       setAutoSave('idle')
+      setRuleAdded([])
     }
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [file?.filePath])
@@ -194,9 +203,10 @@ export function TagsSidePanel({
         photographer: bulkPhotographer.trim() || undefined
       }
       const res = await mediaApi.bulkAddTags(request)
-      setBulkResult(`Оновлено файлів: ${res.data}`)
+      const ruled = Object.keys(res.data.ruleGroups ?? {}).length
+      setBulkResult(`Оновлено файлів: ${res.data.updated}` + (ruled ? ` · правила додали групу на ${ruled}` : ''))
       setBulkPeople([]); setBulkGroups([]); setBulkAlbums([]); setBulkPlace(''); setBulkPhotographer('')
-      onSaved(request)
+      onSaved(request, res.data.ruleGroups)
     } catch {
       setBulkResult('Не вдалося застосувати теги')
     } finally {
@@ -222,8 +232,19 @@ export function TagsSidePanel({
   }, [coordStr, dateTakenStr])
 
   const write = useCallback(async (path: string, payload: FileTags) => {
-    await mediaApi.updateTags(path, payload)
-    onAutoSavedRef.current?.(path, payload)
+    const res = await mediaApi.updateTags(path, payload)
+    const added = res.data?.ruleGroups?.[path] ?? []
+    if (added.length) {
+      // A write still waiting was built without them, and would take them off again.
+      const owed = pending.current
+      if (owed?.path === path)
+        pending.current = { path, tags: { ...owed.tags, groups: mergeNames(owed.tags.groups, added) } }
+      if (shownPath.current === path) {
+        setTags(t => ({ ...t, groups: mergeNames(t.groups, added) }))
+        setRuleAdded(added)
+      }
+    }
+    onAutoSavedRef.current?.(path, added.length ? { ...payload, groups: mergeNames(payload.groups, added) } : payload)
   }, [])
 
   /** Sends a promised write immediately — used when the panel is about to go away. */
@@ -252,6 +273,7 @@ export function TagsSidePanel({
     const payload = buildTags(next, coordText)
     pending.current = { path: file.filePath, tags: payload }
     setAutoSave('saving')
+    setRuleAdded([])
 
     clearTimeout(autoSaveTimer.current)
     autoSaveTimer.current = setTimeout(async () => {
@@ -274,6 +296,7 @@ export function TagsSidePanel({
     clearTimeout(autoSaveTimer.current)
     pending.current = null
     setSavedPlace(tags.place)
+    setRuleAdded([])
     try {
       // write() reports the new tags upward, which patches the grid in place. Asking
       // for a folder reload here instead would blank the view and drop the selection,
@@ -631,6 +654,7 @@ export function TagsSidePanel({
               >
                 {autoSave === 'saving' && 'Збереження тегів…'}
                 {autoSave === 'saved' && '✓ Теги збережено'}
+                {autoSave === 'saved' && ruleAdded.length > 0 && ` · за правилом додано: ${ruleAdded.join(', ')}`}
                 {autoSave === 'error' && 'Не вдалося зберегти — натисніть «Зберегти теги»'}
               </Typography>
             )}

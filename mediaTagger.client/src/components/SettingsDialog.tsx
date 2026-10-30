@@ -21,10 +21,11 @@ interface Props {
   people: string[]
   onChange: (settings: AppSettings) => Promise<unknown> | void
   onClose: () => void
+  onOpenGroupRules: () => void
 }
 
 /** App-wide preferences. Each change is saved as soon as it is made. */
-export function SettingsDialog({ open, settings, people, onChange, onClose }: Props) {
+export function SettingsDialog({ open, settings, people, onChange, onClose, onOpenGroupRules }: Props) {
   const videoFaces = settings.videoFaces ?? 'Frames'
   // A long page of options; on a phone it gets the whole screen rather than a narrow card.
   const phone = usePhoneLayout()
@@ -79,6 +80,18 @@ export function SettingsDialog({ open, settings, people, onChange, onClose }: Pr
           Підставляється на фото, де фотографа ще не вказували, і зберігається разом
           з іншими тегами цього фото. Якщо очистити поле на фото, воно лишиться порожнім.
         </Typography>
+
+        <Divider sx={{ my: 2 }} />
+
+        <Box sx={{ display: 'flex', alignItems: 'center', gap: 1 }}>
+          <Box sx={{ flex: 1 }}>
+            <Typography variant="subtitle2">Групи людей</Typography>
+            <Typography variant="caption" color="text.secondary" display="block" lineHeight={1.4}>
+              Додавати фото до групи за тим, хто на ньому є.
+            </Typography>
+          </Box>
+          <Button size="small" onClick={onOpenGroupRules}>Правила</Button>
+        </Box>
 
         <Divider sx={{ my: 2 }} />
 

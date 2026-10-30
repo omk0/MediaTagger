@@ -1,4 +1,7 @@
+using System.Net;
 using MediaTagger.API.Services;
+using Microsoft.AspNetCore.Builder;
+using Microsoft.AspNetCore.Hosting;
 using Xunit;
 
 namespace MediaTagger.API.Tests;
@@ -57,6 +60,40 @@ public class NetworkAccessTests
         using var again = NetworkAccess.EnsureCertificate(dir);
         Assert.Equal(nas.Certificate.Thumbprint, again.Thumbprint);
         nas.Certificate.Dispose();
+    }
+
+    [Fact]
+    public async Task The_page_is_public_and_everything_else_needs_the_key()
+    {
+        var root = Directory.CreateTempSubdirectory("mediatagger-page-").FullName;
+        File.WriteAllText(Path.Combine(root, "index.html"), "<!doctype html><title>MediaTagger</title>");
+        var builder = WebApplication.CreateBuilder();
+        builder.WebHost.UseUrls("http://127.0.0.1:0");
+        await using var app = builder.Build();
+        ClientPage.Use(app, root);
+        NetworkAccess.UseKeyCheck(app, "ABCD-EFGH-JKLM-NPQR");
+        app.MapGet("/api/settings", () => "{}");
+        await app.StartAsync();
+
+        using var http = new HttpClient { BaseAddress = new Uri(app.Urls.First()) };
+        var page = await http.GetAsync("/");
+        Assert.Equal(HttpStatusCode.OK, page.StatusCode);
+        Assert.Contains("MediaTagger", await page.Content.ReadAsStringAsync());
+        Assert.True(page.Headers.CacheControl?.NoCache);
+        Assert.Equal(HttpStatusCode.Unauthorized, (await http.GetAsync("/api/settings")).StatusCode);
+        Assert.Equal(HttpStatusCode.Unauthorized, (await http.GetAsync("/missing.js")).StatusCode);
+
+        http.DefaultRequestHeaders.Add("X-MediaTagger-Key", "abcd-efgh-jklm-npqr");
+        Assert.Equal(HttpStatusCode.OK, (await http.GetAsync("/api/settings")).StatusCode);
+    }
+
+    [Fact]
+    public void The_page_is_looked_for_beside_the_api_unless_configured()
+    {
+        var solution = Directory.CreateTempSubdirectory("mediatagger-sln-").FullName;
+        var api = Path.Combine(solution, "MediaTagger.API");
+        Assert.Equal(Path.Combine(solution, "mediaTagger.client", "build"), ClientPage.ResolveRoot(api, null));
+        Assert.Equal(Path.GetFullPath(solution), ClientPage.ResolveRoot(api, solution));
     }
 
     [Fact]
