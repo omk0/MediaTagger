@@ -7,6 +7,7 @@ import {
 import AddIcon from '@mui/icons-material/Add'
 import DeleteIcon from '@mui/icons-material/DeleteOutline'
 import { AllTagsResponse, GroupRule, GroupRuleCount, GroupRuleMatch, groupRulesApi } from '../api/client'
+import { usePhoneLayout } from '../hooks/usePhoneLayout'
 
 // Edits save themselves once they pause; the counts follow a little sooner.
 const SAVE_DELAY_MS = 600
@@ -158,6 +159,8 @@ interface Props {
  */
 export function GroupRulesDialog({ open, roots, allTags, onApplied, onClose }: Props) {
   const [rules, setRules] = useState<GroupRule[] | null>(null)
+  // Rule cards are a form each; on a phone they get the whole screen.
+  const phone = usePhoneLayout()
   const [loadError, setLoadError] = useState(false)
   const [counts, setCounts] = useState<Map<string, GroupRuleCount>>(new Map())
   const [countsVersion, setCountsVersion] = useState(0)
@@ -257,7 +260,7 @@ export function GroupRulesDialog({ open, roots, allTags, onApplied, onClose }: P
   const runnable = (rules ?? []).filter(r => r.enabled && isComplete(r) && (counts.get(r.id)?.missing ?? 0) > 0)
 
   return (
-    <Dialog open={open} onClose={close} maxWidth="sm" fullWidth scroll="paper">
+    <Dialog open={open} onClose={close} maxWidth="sm" fullWidth fullScreen={phone} scroll="paper">
       <DialogTitle>Правила груп</DialogTitle>
       <DialogContent dividers>
         <Typography variant="body2" color="text.secondary" sx={{ mb: 2 }}>
