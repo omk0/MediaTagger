@@ -26,6 +26,7 @@ import { DeleteFilesDialog } from './components/DeleteFilesDialog'
 import { FacesPanel } from './components/FacesPanel'
 import { PlacesPanel } from './components/PlacesPanel'
 import { SettingsDialog } from './components/SettingsDialog'
+import { GroupRulesDialog } from './components/GroupRulesDialog'
 import {
   mediaApi, settingsApi, facesApi, apiIsLocal, apiIsOpen, AppSettings, ScanProgress,
   MediaFile, FileTags, FolderNode, AllTagsResponse, SearchRequest, BulkTagsRequest,
@@ -106,6 +107,7 @@ export default function App() {
   const [isSearching, setIsSearching] = useState(false)
   const [recentAnchor, setRecentAnchor] = useState<null | HTMLElement>(null)
   const [settingsOpen, setSettingsOpen] = useState(false)
+  const [rulesOpen, setRulesOpen] = useState(false)
   // Browsing a folder includes everything below it unless the user says otherwise.
   const [recursive, setRecursive] = useState(true)
   const [scan, setScan] = useState<ScanProgress | null>(null)
@@ -355,14 +357,14 @@ export default function App() {
   // own Delete, and a key pressed while typing belongs to the field.
   useEffect(() => {
     const onKey = (e: KeyboardEvent) => {
-      if (e.key !== 'Delete' || tab !== 0 || lightboxFile || settingsOpen || deleteRequest) return
+      if (e.key !== 'Delete' || tab !== 0 || lightboxFile || settingsOpen || rulesOpen || deleteRequest) return
       const target = e.target as HTMLElement | null
       if (target?.closest('input, textarea, [contenteditable="true"]')) return
       if (selection.length) setDeleteRequest(selection)
     }
     window.addEventListener('keydown', onKey)
     return () => window.removeEventListener('keydown', onKey)
-  }, [tab, lightboxFile, settingsOpen, deleteRequest, selection])
+  }, [tab, lightboxFile, settingsOpen, rulesOpen, deleteRequest, selection])
 
   // Called from map lightbox "show in app" button
   const handleShowInApp = useCallback((file: MediaFile) => {
@@ -404,9 +406,10 @@ export default function App() {
   }, [])
 
   // A bulk add is the same merge on every selected file, so it is applied to what
-  // is already loaded instead of downloading the folder again.
-  const handleTagsSaved = useCallback((applied: BulkTagsRequest) => {
-    const touched = new Set(applied.filePaths)
+  // is already loaded instead of downloading the folder again. The groups rules added
+  // differ from file to file and come separately.
+  const handleTagsSaved = useCallback((applied: BulkTagsRequest, ruleGroups: Record<string, string[]> = {}) => {
+    const touched = new Set([...applied.filePaths, ...Object.keys(ruleGroups)])
     const place = applied.place?.trim()
     const photographer = applied.photographer?.trim()
     setFiles(prev => prev.map(f => (touched.has(f.filePath)
@@ -415,16 +418,21 @@ export default function App() {
           tags: {
             ...f.tags,
             people: mergeTagList(f.tags.people, applied.people),
-            groups: mergeTagList(f.tags.groups, applied.groups),
+            groups: mergeTagList(f.tags.groups, [...applied.groups, ...(ruleGroups[f.filePath] ?? [])]),
             albums: mergeTagList(f.tags.albums, applied.albums),
             place: place || f.tags.place,
             photographer: photographer || f.tags.photographer
           }
         }
       : f)))
-    rememberTags(applied)
+    rememberTags({ ...applied, groups: [...applied.groups, ...Object.values(ruleGroups).flat()] })
     markTagsChanged()
   }, [rememberTags, markTagsChanged])
+
+  // Rules run over the library touch only groups.
+  const handleRuleGroups = useCallback((ruleGroups: Record<string, string[]>) => {
+    handleTagsSaved({ filePaths: [], people: [], groups: [], albums: [] }, ruleGroups)
+  }, [handleTagsSaved])
 
   // A tag chip saved itself. Patch what is already loaded rather than reloading the
   // folder — loadFiles clears the selection, which would close the panel mid-edit.
@@ -702,7 +710,8 @@ export default function App() {
               {/* Library — always mounted, hidden when not active */}
               <Box sx={{ display: tab === 1 ? 'block' : 'none', height: '100%' }}>
                 <LibraryPanel roots={libraryRoots} refreshKey={tagsVersion}
-                  active={tab === 1} onFilter={handleLibraryFilter} onPeopleRenamed={handlePeopleRenamed} />
+                  active={tab === 1} onFilter={handleLibraryFilter} onPeopleRenamed={handlePeopleRenamed}
+                  onOpenGroupRules={() => setRulesOpen(true)} />
               </Box>
 
               {/* Map — always mounted, hidden when not active — preserves zoom/pan state */}
@@ -754,7 +763,11 @@ export default function App() {
       <DeleteFilesDialog files={deleteRequest} onCancel={() => setDeleteRequest(null)} onDeleted={handleDeleted} />
 
       <SettingsDialog open={settingsOpen} settings={settings} people={allTags.people}
-        onChange={saveSettings} onClose={() => setSettingsOpen(false)} />
+        onChange={saveSettings} onClose={() => setSettingsOpen(false)}
+        onOpenGroupRules={() => { setSettingsOpen(false); setRulesOpen(true) }} />
+
+      <GroupRulesDialog open={rulesOpen} roots={libraryRoots} allTags={allTags}
+        onApplied={handleRuleGroups} onClose={() => setRulesOpen(false)} />
     </ThemeProvider>
   )
 }

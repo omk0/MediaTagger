@@ -22,7 +22,7 @@ interface Props {
   /** Only the visible tab refetches. */
   active: boolean
   /** Fired after places were applied, so the grid and the other views catch up. */
-  onTagsAdded: (applied: BulkTagsRequest) => void
+  onTagsAdded: (applied: BulkTagsRequest, ruleGroups?: Record<string, string[]>) => void
 }
 
 function formatDistance(meters: number): string {
@@ -68,8 +68,8 @@ export function PlacesPanel({ roots, refreshKey, active, onTagsAdded }: Props) {
       filePaths: items.map(i => i.filePath), people: [], groups: [], albums: [], place
     }
     try {
-      await mediaApi.bulkAddTags(request)
-      onTagsAdded(request)
+      const res = await mediaApi.bulkAddTags(request)
+      onTagsAdded(request, res.data.ruleGroups)
     } catch {
       setDecided(prev => { const next = new Set(prev); items.forEach(i => next.delete(i.filePath)); return next })
     }

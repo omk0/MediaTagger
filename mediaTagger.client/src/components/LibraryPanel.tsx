@@ -8,6 +8,7 @@ import PeopleIcon from '@mui/icons-material/People'
 import PhotoAlbumIcon from '@mui/icons-material/PhotoAlbum'
 import LocationOnIcon from '@mui/icons-material/LocationOn'
 import GroupsIcon from '@mui/icons-material/Groups'
+import RuleIcon from '@mui/icons-material/Rule'
 import { mediaApi, facesApi, LibraryStats, SearchRequest, FaceSuggestion, THUMB_SIZE } from '../api/client'
 import { Thumbnail } from './Thumbnail'
 import { FaceAvatar } from './FaceAvatar'
@@ -30,9 +31,10 @@ interface Props {
   onFilter: (req: SearchRequest) => void
   /** Photo tags and confirmed faces were just rewritten to this name. */
   onPeopleRenamed: (from: string[], to: string) => void
+  onOpenGroupRules: () => void
 }
 
-export function LibraryPanel({ roots, refreshKey, active, onFilter, onPeopleRenamed }: Props) {
+export function LibraryPanel({ roots, refreshKey, active, onFilter, onPeopleRenamed, onOpenGroupRules }: Props) {
   const [stats, setStats] = useState<LibraryStats | null>(null)
   // A recent face per person (lower-cased name), once the face model has one; until
   // then, or for someone it does not know, the tile shows their latest photo.
@@ -152,6 +154,17 @@ export function LibraryPanel({ roots, refreshKey, active, onFilter, onPeopleRena
           <Button size="small" disabled={picked.length !== 1} onClick={() => openNaming(picked)}>Перейменувати</Button>
           <Button size="small" disabled={picked.length < 2} onClick={() => openNaming(picked)}>Об'єднати</Button>
           <Button size="small" color="inherit" onClick={() => setPicked([])}>Скасувати</Button>
+        </Box>
+      )}
+
+      {current.filterKey === 'groups' && (
+        <Box sx={{ display: 'flex', alignItems: 'center', gap: 1, px: 1.5, py: 1, flexShrink: 0 }}>
+          <Typography variant="body2" color="text.secondary" sx={{ flex: 1 }}>
+            Фото можуть потрапляти в групи самі — за тим, хто на них є
+          </Typography>
+          <Button size="small" startIcon={<RuleIcon fontSize="small" />} onClick={onOpenGroupRules}>
+            Правила груп
+          </Button>
         </Box>
       )}
 

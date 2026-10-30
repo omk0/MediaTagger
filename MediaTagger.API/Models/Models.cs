@@ -143,6 +143,66 @@ public class LibraryStats
     public List<GroupStat> Groups { get; set; } = new();
 }
 
+/// <summary>What a tag write did: how many files it touched, and what the group rules added on top.</summary>
+public class TagsWriteResult
+{
+    public int Updated { get; set; }
+    /// <summary>File path → groups the rules added to it. Files the rules left alone are not listed.</summary>
+    public Dictionary<string, List<string>> RuleGroups { get; set; } = new();
+}
+
+/// <summary>
+/// Puts photos into a group by who is on them. Whenever the people or the place on a photo
+/// change and the condition holds, the group is added to its tags. Rules only ever add a
+/// group: one taken off by hand stays off until the people on that photo change again.
+/// </summary>
+public class GroupRule
+{
+    public string Id { get; set; } = "";
+    public string Group { get; set; } = "";
+    public bool Enabled { get; set; } = true;
+    public List<string> People { get; set; } = new();
+    public GroupRuleMatch Match { get; set; } = GroupRuleMatch.Any;
+    /// <summary>For <see cref="GroupRuleMatch.AtLeast"/>: how many of <see cref="People"/> it takes.</summary>
+    public int MinCount { get; set; } = 2;
+    /// <summary>Nobody else is on the photo: a family photo, not a party some of the family went to.</summary>
+    public bool OnlyThese { get; set; }
+    /// <summary>When not empty, the photo's place has to contain one of these.</summary>
+    public List<string> Places { get; set; } = new();
+}
+
+/// <summary>How many of a rule's people have to be on the photo.</summary>
+[JsonConverter(typeof(JsonStringEnumConverter<GroupRuleMatch>))]
+public enum GroupRuleMatch
+{
+    Any,
+    All,
+    AtLeast
+}
+
+/// <summary>Rules as drafted, counted before they are saved.</summary>
+public class GroupRulesPreviewRequest
+{
+    public List<string> RootPaths { get; set; } = new();
+    public List<GroupRule> Rules { get; set; } = new();
+}
+
+public class GroupRuleCount
+{
+    public string Id { get; set; } = "";
+    /// <summary>Photos the condition holds for.</summary>
+    public int Matches { get; set; }
+    /// <summary>Of those, the ones without the group yet — what applying the rule would change.</summary>
+    public int Missing { get; set; }
+}
+
+/// <summary>Runs saved rules over photos already tagged. No ids means every enabled rule.</summary>
+public class ApplyGroupRulesRequest
+{
+    public List<string> RootPaths { get; set; } = new();
+    public List<string>? RuleIds { get; set; }
+}
+
 public class AlbumStat  { public string Name { get; set; } = ""; public int Count { get; set; } public string? CoverPath { get; set; } }
 public class PersonStat { public string Name { get; set; } = ""; public int Count { get; set; } public string? CoverPath { get; set; } }
 public class PlaceStat  { public string Name { get; set; } = ""; public int Count { get; set; } public string? CoverPath { get; set; } }

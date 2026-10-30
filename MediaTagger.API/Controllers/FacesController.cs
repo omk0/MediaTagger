@@ -17,11 +17,14 @@ public class FacesController : ControllerBase
     private readonly FaceRecognitionService _recognition;
     private readonly ThumbnailService _thumbnails;
     private readonly FaceAnalyzer _analyzer;
+    private readonly GroupRulesService _rules;
 
     public FacesController(FileSystemService fs, TagsService tags, FaceStore store,
-        FaceIndexer indexer, FaceRecognitionService recognition, ThumbnailService thumbnails, FaceAnalyzer analyzer)
+        FaceIndexer indexer, FaceRecognitionService recognition, ThumbnailService thumbnails, FaceAnalyzer analyzer,
+        GroupRulesService rules)
     {
         _analyzer = analyzer;
+        _rules = rules;
         _thumbnails = thumbnails;
         _fs = fs;
         _tags = tags;
@@ -130,9 +133,12 @@ public class FacesController : ControllerBase
         return File(bytes, "image/jpeg");
     }
 
-    /// <summary>Confirms suggestions: remembers each face as that person, and tags the files.</summary>
+    /// <summary>
+    /// Confirms suggestions: remembers each face as that person, and tags the files.
+    /// <see cref="TagsWriteResult.Updated"/> counts the faces.
+    /// </summary>
     [HttpPost("accept")]
-    public ActionResult<int> Accept([FromBody] AcceptFacesRequest request)
+    public ActionResult<TagsWriteResult> Accept([FromBody] AcceptFacesRequest request)
     {
         var items = request.Items
             .Where(i => !string.IsNullOrWhiteSpace(i.Person) && System.IO.File.Exists(i.FilePath))
@@ -141,14 +147,21 @@ public class FacesController : ControllerBase
 
         foreach (var item in items) _store.SetLabel(item.FaceId, item.Person.Trim());
 
+        var result = new TagsWriteResult { Updated = items.Count };
         if (request.ApplyTags)
         {
             foreach (var group in items.GroupBy(i => i.Person.Trim(), StringComparer.OrdinalIgnoreCase))
-                _tags.AddTagsToFiles(group.Select(i => i.FilePath).Distinct(StringComparer.OrdinalIgnoreCase),
+            {
+                var written = _tags.AddTagsToFiles(group.Select(i => i.FilePath).Distinct(StringComparer.OrdinalIgnoreCase),
                     new BulkTagsRequest { People = new List<string> { group.Key } });
+                foreach (var (path, added) in written.RuleGroups)
+                    result.RuleGroups[path] = result.RuleGroups.TryGetValue(path, out var had)
+                        ? had.Union(added, StringComparer.OrdinalIgnoreCase).ToList()
+                        : added;
+            }
         }
 
-        return Ok(items.Count);
+        return Ok(result);
     }
 
     /// <summary>Renames people, or folds several names into one. Tags under the roots and confirmed faces both move.</summary>
@@ -166,6 +179,7 @@ public class FacesController : ControllerBase
 
         var folders = _tags.RenamePeople(request.RootPaths ?? new List<string>(), from, to);
         _store.RenamePeople(from, to);
+        _rules.RenamePeople(from, to);
         return Ok(folders);
     }
 

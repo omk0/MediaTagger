@@ -70,8 +70,8 @@ interface Props {
   refreshKey: number
   /** Only the visible tab polls and refetches. */
   active: boolean
-  /** Fired after suggestions were accepted, with the tags the server added. */
-  onTagsAdded: (applied: BulkTagsRequest) => void
+  /** Fired after suggestions were accepted, with the tags the server added and, by file, the groups rules added. */
+  onTagsAdded: (applied: BulkTagsRequest, ruleGroups?: Record<string, string[]>) => void
 }
 
 /** Similarity → how the card is outlined. ArcFace scores above ~0.6 are near-certain. */
@@ -375,8 +375,8 @@ export function FacesPanel({ roots, refreshKey, active, onTagsAdded }: Props) {
     if (!items.length) return
     markDecided(items)
     try {
-      await facesApi.accept(items.map(i => ({ faceId: i.faceId, filePath: i.filePath, person })))
-      onTagsAdded({ filePaths: items.map(i => i.filePath), people: [person], groups: [], albums: [] })
+      const res = await facesApi.accept(items.map(i => ({ faceId: i.faceId, filePath: i.filePath, person })))
+      onTagsAdded({ filePaths: items.map(i => i.filePath), people: [person], groups: [], albums: [] }, res.data.ruleGroups)
     } catch {
       // Put the cards back so the answer can be given again.
       setDecided(prev => { const next = new Set(prev); items.forEach(i => next.delete(i.faceId)); return next })
@@ -408,8 +408,8 @@ export function FacesPanel({ roots, refreshKey, active, onTagsAdded }: Props) {
     if (!items.length) return
     markRestored(person, items, true)
     try {
-      await facesApi.accept(items.map(i => ({ faceId: i.faceId, filePath: i.filePath, person })))
-      onTagsAdded({ filePaths: items.map(i => i.filePath), people: [person], groups: [], albums: [] })
+      const res = await facesApi.accept(items.map(i => ({ faceId: i.faceId, filePath: i.filePath, person })))
+      onTagsAdded({ filePaths: items.map(i => i.filePath), people: [person], groups: [], albums: [] }, res.data.ruleGroups)
     } catch {
       markRestored(person, items, false)
     }

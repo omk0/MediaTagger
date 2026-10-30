@@ -173,6 +173,28 @@ export interface ScanProgress {
   total: number
   folder: string
 }
+/** What a tag write did; ruleGroups lists, by file path, the groups the group rules added on top. */
+export interface TagsWriteResult { updated: number; ruleGroups: Record<string, string[]> }
+
+/** How many of a rule's people have to be on the photo. */
+export type GroupRuleMatch = 'Any' | 'All' | 'AtLeast'
+/**
+ * Adds a group to photos by who is on them, whenever the people or the place on a photo
+ * change. Rules only add: a group taken off by hand stays off until the people change.
+ */
+export interface GroupRule {
+  id: string; group: string; enabled: boolean
+  people: string[]; match: GroupRuleMatch
+  /** For 'AtLeast': how many of the people it takes. */
+  minCount: number
+  /** Nobody but these people on the photo. */
+  onlyThese: boolean
+  /** When not empty, the photo's place has to contain one of these. */
+  places: string[]
+}
+/** Photos a rule describes, and how many of them do not have its group yet. */
+export interface GroupRuleCount { id: string; matches: number; missing: number }
+
 export interface BulkTagsRequest {
   filePaths: string[]
   people: string[]
@@ -264,10 +286,10 @@ export const mediaApi = {
   getFolderTree: (rootPath: string) =>
     api.get<FolderNode>('/media/folder-tree', { params: { rootPath } }),
   updateTags: (filePath: string, tags: FileTags) =>
-    api.put('/media/tags', { filePath, tags }),
+    api.put<TagsWriteResult>('/media/tags', { filePath, tags }),
   // Adds tags across a selection; each file keeps its own notes, date and coordinates.
   bulkAddTags: (req: BulkTagsRequest) =>
-    api.put<number>('/media/tags/bulk', req),
+    api.put<TagsWriteResult>('/media/tags/bulk', req),
   getScanProgress: () =>
     api.get<ScanProgress>('/media/scan-progress'),
   folderExists: (folderPath: string) =>
@@ -319,8 +341,9 @@ export const facesApi = {
   file: (roots: string | string[], filePath: string) =>
     api.get<FileFacesResponse>('/faces/file', { params: rootQuery(roots, { filePath }) }),
   // applyTags=false when the caller writes the tags itself (the side panel does).
+  // updated counts the faces; ruleGroups is only filled when the tags were written here.
   accept: (items: FaceDecision[], applyTags = true) =>
-    api.post<number>('/faces/accept', { items, applyTags }),
+    api.post<TagsWriteResult>('/faces/accept', { items, applyTags }),
   reject: (items: FaceDecision[]) =>
     api.post<number>('/faces/reject', items),
   // Faces turned down as someone, by person; score is how alike they look now.
@@ -345,6 +368,18 @@ export const placesApi = {
     api.get<PlaceSuggestionsResponse>('/places/suggestions', { params: rootQuery(roots) }),
   nearby: (roots: string | string[], lat: number, lng: number) =>
     api.get<PlaceCandidate[]>('/places/nearby', { params: rootQuery(roots, { lat, lng }) })
+}
+
+export const groupRulesApi = {
+  get: () => api.get<GroupRule[]>('/group-rules'),
+  // Saving changes no photo; tag writes from then on follow the rules.
+  save: (rules: GroupRule[]) => api.put<GroupRule[]>('/group-rules', rules),
+  // Counts for the rules as drafted, saved or not.
+  preview: (roots: string | string[], rules: GroupRule[]) =>
+    api.post<GroupRuleCount[]>('/group-rules/preview', { rootPaths: asRoots(roots), rules }),
+  // Saved, enabled rules over photos tagged already; no ids runs all of them.
+  apply: (roots: string | string[], ruleIds?: string[]) =>
+    api.post<TagsWriteResult>('/group-rules/apply', { rootPaths: asRoots(roots), ruleIds })
 }
 
 export const settingsApi = {
