@@ -5,6 +5,7 @@ import {
   Autocomplete, TextField
 } from '@mui/material'
 import { AppSettings, VideoFaceMode, FaceDeviceInfo, facesApi } from '../api/client'
+import { usePhoneLayout } from '../hooks/usePhoneLayout'
 
 const VIDEO_MODES: { value: VideoFaceMode; label: string; hint: string }[] = [
   { value: 'Frames', label: 'Усе відео', hint: 'Кадр кожні ~2 с, до 16 на відео. Знаходить і тих, хто з\'являється посередині.' },
@@ -25,6 +26,8 @@ interface Props {
 /** App-wide preferences. Each change is saved as soon as it is made. */
 export function SettingsDialog({ open, settings, people, onChange, onClose }: Props) {
   const videoFaces = settings.videoFaces ?? 'Frames'
+  // A long page of options; on a phone it gets the whole screen rather than a narrow card.
+  const phone = usePhoneLayout()
   const [device, setDevice] = useState<FaceDeviceInfo | null>(null)
   const [checkingDevice, setCheckingDevice] = useState(false)
   // The slider moves freely; only where it is let go is saved, since each save restarts the scan.
@@ -56,7 +59,7 @@ export function SettingsDialog({ open, settings, people, onChange, onClose }: Pr
     : `${threadsDraft}`
 
   return (
-    <Dialog open={open} onClose={onClose} maxWidth="xs" fullWidth>
+    <Dialog open={open} onClose={onClose} maxWidth="xs" fullWidth fullScreen={phone}>
       <DialogTitle>Налаштування</DialogTitle>
       <DialogContent>
         <Typography variant="subtitle2" gutterBottom>Фотограф за замовчуванням</Typography>

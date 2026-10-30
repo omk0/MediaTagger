@@ -18,6 +18,7 @@ import { Thumbnail } from './Thumbnail'
 import { PhotoFaces } from './PhotoFaces'
 import { PlaceHint } from './PlaceHint'
 import { useElectron } from '../hooks/useElectron'
+import { usePhoneLayout } from '../hooks/usePhoneLayout'
 
 // Long enough that adding three tags in a row is one write, short enough that
 // closing the panel straight after a click still lands.
@@ -40,6 +41,8 @@ interface Props {
   defaultPhotographer: string
   /** Asks to delete these files from disk; the confirmation is the app's. */
   onDelete: (files: MediaFile[]) => void
+  /** Opens the photo in the viewer. A touch screen cannot double-click a tile; it taps the preview here. */
+  onView?: (file: MediaFile) => void
 }
 
 type SaveState = 'idle' | 'saving' | 'saved' | 'error'
@@ -119,11 +122,13 @@ function PeopleField({ value, options, onChange, copied, onCopy }: {
 }
 
 export function TagsSidePanel({
-  selection, onClose, onSaved, onAutoSaved, allTags, roots, defaultPhotographer, onDelete
+  selection, onClose, onSaved, onAutoSaved, allTags, roots, defaultPhotographer, onDelete, onView
 }: Props) {
   const file = selection.length === 1 ? selection[0] : null
   const bulk = selection.length > 1
   const { revealInExplorer, openFile } = useElectron()
+  // A phone has no room beside the gallery, so the panel covers it until closed.
+  const phone = usePhoneLayout()
   const [tags, setTags] = useState<FileTags>({
     people: [], place: '', groups: [], albums: [], notes: ''
   })
@@ -291,7 +296,7 @@ export function TagsSidePanel({
       variant="persistent"
       sx={{
         '& .MuiDrawer-paper': {
-          width: 340,
+          width: phone ? '100%' : 340,
           bgcolor: 'background.paper',
           borderLeft: '1px solid',
           borderColor: 'divider',
@@ -464,7 +469,7 @@ export function TagsSidePanel({
           </Box>
 
           {/* Thumbnail — videos show their extracted frame */}
-          <Box sx={{ px: 2, pb: 1 }}>
+          <Box sx={{ px: 2, pb: 1 }} onClick={onView && (() => onView(file))}>
             <Thumbnail
               src={mediaApi.getThumbnailUrl(file.filePath, THUMB_SIZE)}
               alt={file.fileName}
@@ -473,7 +478,8 @@ export function TagsSidePanel({
               sx={{
                 width: '100%',
                 height: 180,
-                borderRadius: 1
+                borderRadius: 1,
+                cursor: onView ? 'zoom-in' : undefined
               }}
             />
           </Box>
