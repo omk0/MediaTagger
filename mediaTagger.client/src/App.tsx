@@ -27,7 +27,7 @@ import { FacesPanel } from './components/FacesPanel'
 import { PlacesPanel } from './components/PlacesPanel'
 import { SettingsDialog } from './components/SettingsDialog'
 import {
-  mediaApi, settingsApi, facesApi, apiIsLocal, AppSettings, ScanProgress,
+  mediaApi, settingsApi, facesApi, apiIsLocal, apiIsOpen, AppSettings, ScanProgress,
   MediaFile, FileTags, FolderNode, AllTagsResponse, SearchRequest, BulkTagsRequest,
   checkServer, unlockServer, onAccessDenied, readAccessKey
 } from './api/client'
@@ -117,8 +117,8 @@ export default function App() {
   // map pins — know their data is stale and can refetch when next shown.
   const [tagsVersion, setTagsVersion] = useState(0)
   const markTagsChanged = useCallback(() => setTagsVersion(v => v + 1), [])
-  // Localhost is open. A NAS answers /health with auth:true and the window asks once.
-  const [access, setAccess] = useState<'checking' | 'offline' | 'need-key' | 'ready'>(apiIsLocal ? 'ready' : 'checking')
+  // Plain-HTTP localhost is open. An API on the network answers /health with auth:true and the window asks once.
+  const [access, setAccess] = useState<'checking' | 'offline' | 'need-key' | 'ready'>(apiIsOpen ? 'ready' : 'checking')
   const [keyDraft, setKeyDraft] = useState('')
   const [keyError, setKeyError] = useState('')
   const [connectAttempt, setConnectAttempt] = useState(0)
@@ -172,7 +172,7 @@ export default function App() {
   }), [])
 
   useEffect(() => {
-    if (apiIsLocal) return
+    if (apiIsOpen) return
     let cancelled = false
     setAccess('checking')
     checkServer().then(async state => {
@@ -474,7 +474,7 @@ export default function App() {
           bgcolor: 'background.default', p: 2
         }}>
           <Box sx={{
-            width: 380, p: 3, bgcolor: 'background.paper', borderRadius: 2,
+            width: '100%', maxWidth: 380, p: 3, bgcolor: 'background.paper', borderRadius: 2,
             display: 'flex', flexDirection: 'column', gap: 1.5
           }}>
             <Typography variant="h6">Підключення до сервера</Typography>
@@ -492,7 +492,7 @@ export default function App() {
             {access === 'need-key' && (
               <>
                 <Typography color="text.secondary">
-                  Сервер у мережі закритий ключем. Він написаний у консолі API на NAS і у файлі access-key.txt.
+                  Сервер у мережі закритий ключем. Він написаний у консолі API і у файлі access-key.txt у каталозі кешу.
                 </Typography>
                 <TextField size="small" type="password" label="Ключ доступу" value={keyDraft} autoFocus
                   error={!!keyError} helperText={keyError}

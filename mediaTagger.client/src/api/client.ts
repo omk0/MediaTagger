@@ -1,9 +1,18 @@
 import axios from 'axios'
 
+/** The built page over http(s) was served by the API itself (a phone or tablet browser), so the API is wherever the page is. */
+function servingOrigin(): string | undefined {
+  if (!import.meta.env.PROD || typeof window === 'undefined') return undefined
+  const { protocol, origin } = window.location
+  return protocol === 'http:' || protocol === 'https:' ? origin : undefined
+}
+
 // Where the UI calls the API. Electron's runtime value wins (a packaged app
-// pointed at a NAS), then the Vite env, then this machine.
+// pointed at a NAS), then the API that served this page, then the Vite env,
+// then this machine.
 const API_ORIGIN: string = (
   (typeof window !== 'undefined' ? window.electronAPI?.apiOrigin : undefined) ||
+  servingOrigin() ||
   import.meta.env.MEDIATAGGER_API_URL ||
   import.meta.env.VITE_API_ORIGIN ||
   'http://localhost:5001'
@@ -20,6 +29,12 @@ function apiHostIsLocal(origin: string): boolean {
 
 /** False when MEDIATAGGER_API_URL (or the Electron override) points at another machine. */
 export const apiIsLocal = apiHostIsLocal(API_ORIGIN)
+
+/**
+ * The API on this machine over plain HTTP never asks for a key. Over HTTPS it is also
+ * listening on the network, and then even localhost has to present the key.
+ */
+export const apiIsOpen = apiIsLocal && API_ORIGIN.startsWith('http:')
 
 const api = axios.create({ baseURL: `${API_ORIGIN}/api` })
 
@@ -57,7 +72,7 @@ function frameParam(time?: number | null): string {
 
 const accessDenied = new Set<() => void>()
 
-/** Fired when a network API rejects the saved key. Localhost never does this. */
+/** Fired when a network API rejects the saved key. Plain-HTTP localhost never does this. */
 export function onAccessDenied(listener: () => void): () => void {
   accessDenied.add(listener)
   return () => accessDenied.delete(listener)
@@ -70,7 +85,7 @@ api.interceptors.request.use(config => {
 })
 
 api.interceptors.response.use(response => response, error => {
-  if (!apiIsLocal && axios.isAxiosError(error) && error.response?.status === 401)
+  if (!apiIsOpen && axios.isAxiosError(error) && error.response?.status === 401)
     accessDenied.forEach(listener => listener())
   return Promise.reject(error)
 })
