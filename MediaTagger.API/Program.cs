@@ -15,6 +15,7 @@ builder.Services.AddSwaggerGen();
 builder.Services.AddSingleton<CacheLocator>();
 builder.Services.AddSingleton<SettingsService>();
 builder.Services.AddSingleton<LibraryScope>();
+builder.Services.AddSingleton<GroupRulesService>();
 builder.Services.AddSingleton<ScanProgress>();
 builder.Services.AddSingleton<ExifCache>();
 builder.Services.AddSingleton<TagsService>();
@@ -41,12 +42,17 @@ builder.Services.AddCors(options =>
         policy.WithOrigins(clientOrigins).AllowAnyHeader().AllowAnyMethod());
 });
 
-// Localhost stays open. Any other listen address is the NAS case: HTTPS plus one key.
+var clientRoot = ClientPage.ResolveRoot(
+    builder.Environment.ContentRootPath,
+    builder.Configuration["MediaTagger:ClientPath"]);
+
+// Localhost stays open. Any other listen address (a NAS, or this PC for a phone): HTTPS plus one key.
 var gate = NetworkAccess.Prepare(
     builder.Environment.ContentRootPath,
     builder.Configuration["MediaTagger:ListenUrl"],
     builder.Configuration["MediaTagger:CacheRoot"],
-    builder.Configuration["MediaTagger:AccessKey"]);
+    builder.Configuration["MediaTagger:AccessKey"],
+    ClientPage.Exists(clientRoot));
 
 builder.WebHost.ConfigureKestrel(opts =>
 {
@@ -85,6 +91,8 @@ if (gate.Key is null)
 }
 if (gate.Key is not null) app.UseResponseCompression();
 app.UseCors("ElectronPolicy");
+// The page is public; everything it calls is behind the key.
+ClientPage.Use(app, clientRoot);
 NetworkAccess.UseKeyCheck(app, gate.Key);
 app.UseStaticFiles();
 app.MapGet("/health", () => Results.Ok(new { ok = true, auth = gate.Key != null, features = ApiFeatures.All }));

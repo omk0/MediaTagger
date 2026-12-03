@@ -2,7 +2,8 @@ import React, { memo, useCallback, useLayoutEffect, useMemo, useRef, useState } 
 import {
   Box, Typography, Chip,
   Skeleton, IconButton, Menu, MenuItem, Select,
-  FormControl, Checkbox, FormControlLabel, Tooltip, Divider
+  FormControl, Checkbox, FormControlLabel, Tooltip, Divider,
+  Button, Popover, Stack
 } from '@mui/material'
 import { styled } from '@mui/material/styles'
 import { useVirtualizer } from '@tanstack/react-virtual'
@@ -21,6 +22,7 @@ import { remoteHides } from '../remoteUi'
 import { FileGroup, GroupField, SortDir, SortField } from '../utils/mediaOrder'
 import { Thumbnail } from './Thumbnail'
 import { useElectron } from '../hooks/useElectron'
+import { usePhoneLayout } from '../hooks/usePhoneLayout'
 
 // Tiles keep this shape at every window size — widening the window adds columns
 // rather than stretching the previews.
@@ -28,6 +30,8 @@ const TILE_ASPECT = 4 / 3
 // Columns are laid out from this width, so tiles stay roughly the same size
 // whether the window is narrow or maximised.
 const TILE_MIN_WIDTH = 200
+// A phone would get a single column at the desktop size; this gives it three.
+const TILE_MIN_WIDTH_PHONE = 100
 const GRID_GAP = 8
 const GRID_PADDING = 16
 const GROUP_HEADER_HEIGHT = 48
@@ -110,8 +114,16 @@ const TileRoot = styled('div')(({ theme }) => ({
   outline: '2px solid transparent',
   outlineOffset: 2,
   transition: 'transform 0.15s, outline-color 0.15s, opacity 0.15s',
-  '&:hover': { transform: 'scale(1.02)' },
-  '&:hover .drag-hint, &:hover .menu-btn': { opacity: 1 },
+  // A touch screen keeps :hover on whatever was tapped last, so it gets none of this.
+  '@media (hover: hover)': {
+    '&:hover': { transform: 'scale(1.02)' },
+    '&:hover .drag-hint, &:hover .menu-btn': { opacity: 1 }
+  },
+  // Never shown there, the menu button would still catch taps meant for the photo.
+  // What it offers is in the viewer and the tags panel.
+  '@media (hover: none)': {
+    '& .menu-btn': { display: 'none' }
+  },
   '&[data-selected="true"]': { outlineColor: theme.palette.primary.main },
   '&[data-dragging="true"]': { opacity: 0.5 }
 }))
@@ -214,6 +226,7 @@ export function MediaGallery({
   const canDrag = !remoteHides('native-drag', apiIsLocal)
   const canOpenFile = !remoteHides('open-local-file', apiIsLocal)
   const canReveal = !remoteHides('reveal-in-explorer', apiIsLocal)
+  const phone = usePhoneLayout()
   const [draggingPath, setDraggingPath] = useState<string | null>(null)
   const [menuAnchor, setMenuAnchor] = useState<{ el: HTMLElement; file: MediaFile } | null>(null)
   // Held in state, not a ref: the scroller only exists once there are files to show,
@@ -238,7 +251,8 @@ export function MediaGallery({
     return () => observer.disconnect()
   }, [scroller])
 
-  const columns = Math.max(1, Math.floor((width - 2 * GRID_PADDING + GRID_GAP) / (TILE_MIN_WIDTH + GRID_GAP)))
+  const tileMinWidth = phone ? TILE_MIN_WIDTH_PHONE : TILE_MIN_WIDTH
+  const columns = Math.max(1, Math.floor((width - 2 * GRID_PADDING + GRID_GAP) / (tileMinWidth + GRID_GAP)))
   const tileWidth = Math.max(0, (width - 2 * GRID_PADDING - GRID_GAP * (columns - 1)) / columns)
   const tileHeight = Math.round(tileWidth / TILE_ASPECT)
   const rows = useMemo(() => buildRows(groups, columns), [groups, columns])
@@ -260,12 +274,19 @@ export function MediaGallery({
 
   // The tile callbacks below must keep their identity or every tile re-renders, so
   // they read whatever is current from here instead of closing over it.
-  const latest = useRef({ selectedPaths, selectedSet, orderedFiles, onSelectionChange, isElectron, startNativeDrag })
-  latest.current = { selectedPaths, selectedSet, orderedFiles, onSelectionChange, isElectron, startNativeDrag }
+  const latest = useRef({ selectedPaths, selectedSet, orderedFiles, onSelectionChange, isElectron, startNativeDrag, phone, onDoubleClick })
+  latest.current = { selectedPaths, selectedSet, orderedFiles, onSelectionChange, isElectron, startNativeDrag, phone, onDoubleClick }
 
   const handleTileClick = useCallback((e: React.MouseEvent, file: MediaFile) => {
-    const { selectedPaths, selectedSet, orderedFiles, onSelectionChange } = latest.current
+    const { selectedPaths, selectedSet, orderedFiles, onSelectionChange, phone, onDoubleClick } = latest.current
     const path = file.filePath
+
+    // A phone taps to look, as in any gallery; selecting would bury the grid under
+    // the tags panel. The tags are one button away in the viewer.
+    if (phone) {
+      onDoubleClick(file)
+      return
+    }
 
     if (e.shiftKey && anchor.current) {
       // Shift-select follows the order the tiles are actually drawn in, which is
@@ -351,7 +372,8 @@ export function MediaGallery({
     <SortBar sortField={sortField} sortDir={sortDir} onSortField={onSortField} onSortDir={onSortDir}
       groupBy={groupBy} onGroupBy={onGroupBy}
       recursive={recursive} onRecursiveChange={onRecursiveChange}
-      selectedCount={selectedPaths.length} onClearSelection={() => onSelectionChange([])} />
+      selectedCount={selectedPaths.length} onClearSelection={() => onSelectionChange([])}
+      phone={phone} />
   )
 
   let body: React.ReactNode
@@ -359,7 +381,7 @@ export function MediaGallery({
     body = (
       <Box sx={{
         display: 'grid', gap: 1, p: 2,
-        gridTemplateColumns: `repeat(auto-fill, minmax(${TILE_MIN_WIDTH}px, 1fr))`
+        gridTemplateColumns: `repeat(auto-fill, minmax(${tileMinWidth}px, 1fr))`
       }}>
         {Array.from({ length: 12 }).map((_, i) => (
           <Skeleton key={i} variant="rectangular"
@@ -460,84 +482,139 @@ export function MediaGallery({
   )
 }
 
-function SortBar({ sortField, sortDir, onSortField, onSortDir, groupBy, onGroupBy, recursive, onRecursiveChange, selectedCount, onClearSelection }: {
+const SORT_LABELS: Record<SortField, string> = {
+  name: 'За назвою',
+  modified: 'За датою змінення',
+  dateTaken: 'За датою знімання',
+  size: 'За розміром'
+}
+
+const GROUP_LABELS: Record<GroupField, string> = {
+  none: 'Без групування',
+  date: 'За датою знімання',
+  folder: 'За папкою'
+}
+
+function SortBar({ sortField, sortDir, onSortField, onSortDir, groupBy, onGroupBy, recursive, onRecursiveChange, selectedCount, onClearSelection, phone }: {
   sortField: SortField; sortDir: SortDir
   onSortField: (v: SortField) => void; onSortDir: (v: SortDir) => void
   groupBy: GroupField; onGroupBy: (v: GroupField) => void
   recursive: boolean; onRecursiveChange: (v: boolean) => void
   selectedCount: number; onClearSelection: () => void
+  /** Folds the controls behind one button, so the bar is a single line. */
+  phone: boolean
 }) {
+  const [optionsAnchor, setOptionsAnchor] = useState<HTMLElement | null>(null)
+
+  const sortSelect = (
+    <FormControl size="small" sx={{ minWidth: 140 }}>
+      <Select
+        value={sortField}
+        onChange={e => onSortField(e.target.value as SortField)}
+        displayEmpty
+        sx={{ fontSize: '0.8rem' }}
+      >
+        {Object.entries(SORT_LABELS).map(([value, label]) => (
+          <MenuItem key={value} value={value}>{label}</MenuItem>
+        ))}
+      </Select>
+    </FormControl>
+  )
+  const dirSelect = (
+    <FormControl size="small" sx={{ minWidth: 100 }}>
+      <Select
+        value={sortDir}
+        onChange={e => onSortDir(e.target.value as SortDir)}
+        sx={{ fontSize: '0.8rem' }}
+      >
+        <MenuItem value="asc">↑ Зростання</MenuItem>
+        <MenuItem value="desc">↓ Спадання</MenuItem>
+      </Select>
+    </FormControl>
+  )
+  const groupSelect = (
+    <FormControl size="small" sx={{ minWidth: 140 }}>
+      <Select
+        value={groupBy}
+        onChange={e => onGroupBy(e.target.value as GroupField)}
+        displayEmpty
+        sx={{ fontSize: '0.8rem' }}
+      >
+        {Object.entries(GROUP_LABELS).map(([value, label]) => (
+          <MenuItem key={value} value={value}>{label}</MenuItem>
+        ))}
+      </Select>
+    </FormControl>
+  )
+  const subfolders = (
+    <Tooltip title="Показувати також файли з усіх вкладених папок">
+      <FormControlLabel
+        sx={{ ml: 0.5, mr: 0 }}
+        control={
+          <Checkbox
+            size="small"
+            checked={recursive}
+            onChange={e => onRecursiveChange(e.target.checked)}
+          />
+        }
+        label={
+          <Typography variant="caption" color="text.secondary">
+            Включно з підпапками
+          </Typography>
+        }
+      />
+    </Tooltip>
+  )
+  const selected = selectedCount > 1 && (
+    <Chip
+      size="small"
+      color="primary"
+      label={`Вибрано: ${selectedCount}`}
+      onDelete={onClearSelection}
+      sx={{ ml: 'auto' }}
+    />
+  )
+
+  if (phone) {
+    return (
+      <Box sx={{ display: 'flex', alignItems: 'center', gap: 1, px: 2, pt: 1, pb: 0.5, flexShrink: 0 }}>
+        <Button size="small" color="inherit" startIcon={<SortIcon />}
+          onClick={e => setOptionsAnchor(e.currentTarget)}
+          sx={{ color: 'text.secondary', textTransform: 'none', minWidth: 0 }}>
+          {SORT_LABELS[sortField]} {sortDir === 'asc' ? '↑' : '↓'}
+        </Button>
+        <Popover open={!!optionsAnchor} anchorEl={optionsAnchor} onClose={() => setOptionsAnchor(null)}
+          anchorOrigin={{ vertical: 'bottom', horizontal: 'left' }}>
+          <Stack spacing={1} sx={{ p: 2, width: 260 }}>
+            <Typography variant="caption" color="text.secondary">Сортування</Typography>
+            {sortSelect}
+            {dirSelect}
+            <Typography variant="caption" color="text.secondary" sx={{ pt: 1 }}>Групування</Typography>
+            {groupSelect}
+            {subfolders}
+          </Stack>
+        </Popover>
+        {selected}
+      </Box>
+    )
+  }
+
   return (
     <Box sx={{ display: 'flex', alignItems: 'center', gap: 1, px: 2, pt: 1, pb: 0.5, flexWrap: 'wrap', flexShrink: 0 }}>
       <SortIcon fontSize="small" sx={{ color: 'text.secondary' }} />
-      <FormControl size="small" sx={{ minWidth: 140 }}>
-        <Select
-          value={sortField}
-          onChange={e => onSortField(e.target.value as SortField)}
-          displayEmpty
-          sx={{ fontSize: '0.8rem' }}
-        >
-          <MenuItem value="name">За назвою</MenuItem>
-          <MenuItem value="modified">За датою змінення</MenuItem>
-          <MenuItem value="dateTaken">За датою знімання</MenuItem>
-          <MenuItem value="size">За розміром</MenuItem>
-        </Select>
-      </FormControl>
-      <FormControl size="small" sx={{ minWidth: 100 }}>
-        <Select
-          value={sortDir}
-          onChange={e => onSortDir(e.target.value as SortDir)}
-          sx={{ fontSize: '0.8rem' }}
-        >
-          <MenuItem value="asc">↑ Зростання</MenuItem>
-          <MenuItem value="desc">↓ Спадання</MenuItem>
-        </Select>
-      </FormControl>
+      {sortSelect}
+      {dirSelect}
 
       <Divider orientation="vertical" flexItem sx={{ my: 0.5 }} />
 
       <GroupWorkIcon fontSize="small" sx={{ color: 'text.secondary' }} />
-      <FormControl size="small" sx={{ minWidth: 140 }}>
-        <Select
-          value={groupBy}
-          onChange={e => onGroupBy(e.target.value as GroupField)}
-          displayEmpty
-          sx={{ fontSize: '0.8rem' }}
-        >
-          <MenuItem value="none">Без групування</MenuItem>
-          <MenuItem value="date">За датою знімання</MenuItem>
-          <MenuItem value="folder">За папкою</MenuItem>
-        </Select>
-      </FormControl>
+      {groupSelect}
+      {subfolders}
 
-      <Tooltip title="Показувати також файли з усіх вкладених папок">
-        <FormControlLabel
-          sx={{ ml: 0.5, mr: 0 }}
-          control={
-            <Checkbox
-              size="small"
-              checked={recursive}
-              onChange={e => onRecursiveChange(e.target.checked)}
-            />
-          }
-          label={
-            <Typography variant="caption" color="text.secondary">
-              Включно з підпапками
-            </Typography>
-          }
-        />
-      </Tooltip>
-
-      {selectedCount > 1 ? (
-        <Chip
-          size="small"
-          color="primary"
-          label={`Вибрано: ${selectedCount}`}
-          onDelete={onClearSelection}
-          sx={{ ml: 'auto' }}
-        />
-      ) : (
-        <Typography variant="caption" color="text.secondary" sx={{ ml: 'auto' }}>
+      {selected || (
+        // Keyboard and mouse only; a touch screen has neither.
+        <Typography variant="caption" color="text.secondary"
+          sx={{ ml: 'auto', '@media (hover: none)': { display: 'none' } }}>
           Ctrl+клік — кілька, Shift+клік — діапазон, Delete — видалити
         </Typography>
       )}

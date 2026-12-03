@@ -1,4 +1,5 @@
 using System.Collections.Concurrent;
+using System.Text.Json.Serialization;
 using MediaTagger.API.Models;
 
 namespace MediaTagger.API.Services;
@@ -7,7 +8,8 @@ namespace MediaTagger.API.Services;
 /// Works through the open library in the background, finding faces in every file that
 /// has not been analysed yet. A first pass over a large library takes a while, so it
 /// is resumable — whatever was done is kept — and later passes only pick up new or
-/// changed files.
+/// changed files. On request it also goes over everything again, or looks much more
+/// closely at the files where nobody was found.
 /// </summary>
 public class FaceIndexer : BackgroundService
 {
@@ -20,9 +22,13 @@ public class FaceIndexer : BackgroundService
     private readonly SemaphoreSlim _wake = new(0);
     private readonly object _gate = new();
     private string[]? _requestedRoots;
+    private FaceScanKind _requestedKind;
     // What the last pass covered, so a change of settings can redo it.
     private string[]? _lastRoots;
+    private FaceScanKind _lastKind;
+    // The pass running or about to run, so asking for it again changes nothing.
     private string _scope = "";
+    private FaceScanKind _kind;
     private CancellationTokenSource? _current;
 
     // The same file asked for by the scan and by the side panel at once is analysed once.
@@ -51,25 +57,36 @@ public class FaceIndexer : BackgroundService
 
     public bool IsActive => Volatile.Read(ref _active);
 
-    public FaceScanStatus Status() => new()
+    public FaceScanStatus Status()
     {
-        Available = _analyzer.Available,
-        Active = IsActive,
-        Root = _root,
-        Processed = Interlocked.Read(ref _processed),
-        Total = Interlocked.Read(ref _total)
-    };
+        var active = IsActive;
+        var kind = _kind;
+        return new FaceScanStatus
+        {
+            Available = _analyzer.Available,
+            Active = active,
+            Kind = kind,
+            Root = _root,
+            Processed = Interlocked.Read(ref _processed),
+            Total = Interlocked.Read(ref _total),
+            RescanPending = _store.RescanSince != null && !(active && kind == FaceScanKind.All)
+        };
+    }
 
-    /// <summary>Starts (or restarts) a pass over every root. One database, one progress bar.</summary>
-    public void Start(IReadOnlyList<string> roots)
+    /// <summary>
+    /// Starts (or restarts) a pass over every root. One database, one progress bar. Asking
+    /// for new files while a full or deep pass goes over the same library changes nothing:
+    /// they are picked up once it is done.
+    /// </summary>
+    public void Start(IReadOnlyList<string> roots, FaceScanKind kind = FaceScanKind.New)
     {
         var scope = FileSystemService.Scope(roots);
         lock (_gate)
         {
-            // Asking again for the library already being scanned changes nothing.
-            if (IsActive && _scope == scope) return;
-            _requestedRoots = _lastRoots = roots.ToArray();
-            _current?.Cancel();
+            var busy = IsActive || _requestedRoots != null;
+            if (busy && _scope == scope && (kind == _kind || kind == FaceScanKind.New)) return;
+            if (kind == FaceScanKind.All) _store.BeginRescan();
+            Request(roots.ToArray(), kind);
         }
         _wake.Release();
     }
@@ -80,10 +97,19 @@ public class FaceIndexer : BackgroundService
         lock (_gate)
         {
             if (_lastRoots == null) return;
-            _requestedRoots = _lastRoots;
-            _current?.Cancel();
+            Request(_lastRoots, _lastKind);
         }
         _wake.Release();
+    }
+
+    /// <summary>Call under the gate, then wake the loop.</summary>
+    private void Request(string[] roots, FaceScanKind kind)
+    {
+        _requestedRoots = _lastRoots = roots;
+        _requestedKind = _lastKind = kind;
+        _scope = FileSystemService.Scope(roots);
+        _kind = kind;
+        _current?.Cancel();
     }
 
     public void Stop()
@@ -91,8 +117,25 @@ public class FaceIndexer : BackgroundService
         lock (_gate)
         {
             _requestedRoots = _lastRoots = null;
+            _scope = "";
             _current?.Cancel();
         }
+    }
+
+    /// <summary>How many files each kind of pass would look at, for the confirmation before it starts.</summary>
+    public FaceScanPlan Plan(IReadOnlyList<string> roots)
+    {
+        var mode = _settings.VideoFaces;
+        // A rescan not begun yet would redo everything; one under way, what it has left.
+        var since = _store.RescanSince ?? long.MaxValue;
+        var plan = new FaceScanPlan { RescanPending = _store.RescanSince != null };
+        foreach (var file in _fs.Across(roots).Where(f => !IsSkipped(f, mode)))
+        {
+            var known = _store.TryGet(file.FilePath, file.Size, MtimeOf(file));
+            if (WorkFor(file, known, FaceScanKind.All, mode, since) != FaceWork.None) plan.All++;
+            if (WorkFor(file, known, FaceScanKind.Deep, mode, null) != FaceWork.None) plan.Deep++;
+        }
+        return plan;
     }
 
     /// <summary>
@@ -108,15 +151,30 @@ public class FaceIndexer : BackgroundService
         if ((known != null && IsCurrent(known, file, mode)) || !_analyzer.Available || IsSkipped(file, mode))
             return Task.FromResult(known);
 
-        return _inFlight.GetOrAdd(file.FilePath, _ => AnalyzeAndForget(file, mtime, mode, cancel));
+        return _inFlight.GetOrAdd(file.FilePath, _ => AnalyzeAndForget(file, mtime, mode, deep: false, cancel));
     }
 
-    private async Task<StoredFileFaces?> AnalyzeAndForget(MediaFile file, long mtime, VideoFaceMode mode, CancellationToken cancel)
+    /// <summary>Analyses a file again, although what is stored about it is current.</summary>
+    private async Task ReanalyzeAsync(MediaFile file, bool deep, CancellationToken cancel)
     {
-        var method = FaceAnalyzer.MethodFor(file.Type == "video", mode);
+        // Whatever is analysing it right now (the side panel, say) finishes first; this then redoes it.
+        if (_inFlight.TryGetValue(file.FilePath, out var running))
+        {
+            try { await running; }
+            catch { /* its own caller hears about it */ }
+            cancel.ThrowIfCancellationRequested();
+        }
+        await _inFlight.GetOrAdd(file.FilePath,
+            _ => AnalyzeAndForget(file, MtimeOf(file), _settings.VideoFaces, deep, cancel));
+    }
+
+    private async Task<StoredFileFaces?> AnalyzeAndForget(MediaFile file, long mtime, VideoFaceMode mode, bool deep,
+        CancellationToken cancel)
+    {
+        var method = deep ? FaceAnalyzer.DeepMethod : FaceAnalyzer.MethodFor(file.Type == "video", mode);
         try
         {
-            var result = await _analyzer.AnalyzeAsync(file.FilePath, file.Type == "video", mode, cancel);
+            var result = await _analyzer.AnalyzeAsync(file.FilePath, file.Type == "video", mode, deep, cancel);
             return _store.Save(file.FilePath, file.Size, mtime, method, result.Width, result.Height, result.Faces);
         }
         catch (OperationCanceledException) { throw; }
@@ -145,6 +203,29 @@ public class FaceIndexer : BackgroundService
     private static bool IsSkipped(MediaFile file, VideoFaceMode mode) =>
         file.Type == "video" && mode == VideoFaceMode.Off;
 
+    /// <summary>
+    /// What a pass of <paramref name="kind"/> does with a file, given what is stored about
+    /// it. <paramref name="rescanSince"/> is when the full rescan began.
+    /// </summary>
+    public static FaceWork WorkFor(MediaFile file, StoredFileFaces? known, FaceScanKind kind, VideoFaceMode mode,
+        long? rescanSince)
+    {
+        switch (kind)
+        {
+            case FaceScanKind.Deep:
+                // Only files looked at and found empty; ones never looked at are the ordinary pass's.
+                return known != null && known.Method < FaceAnalyzer.DeepMethod
+                    && !known.Faces.Any(FaceRecognitionService.IsUsable)
+                    ? FaceWork.Deep
+                    : FaceWork.None;
+            case FaceScanKind.All when rescanSince is { } since && known != null && known.Analyzed < since:
+                // As closely as the last time: a deep look stays a deep look.
+                return known.Method >= FaceAnalyzer.DeepMethod ? FaceWork.Deep : FaceWork.Redo;
+            default:
+                return known != null && IsCurrent(known, file, mode) ? FaceWork.None : FaceWork.Analyze;
+        }
+    }
+
     protected override async Task ExecuteAsync(CancellationToken stopping)
     {
         while (!stopping.IsCancellationRequested)
@@ -152,63 +233,113 @@ public class FaceIndexer : BackgroundService
             await _wake.WaitAsync(stopping);
 
             string[]? roots;
+            FaceScanKind kind;
             CancellationTokenSource run;
             lock (_gate)
             {
                 roots = _requestedRoots;
+                kind = _requestedKind;
                 if (roots == null) continue;
                 _requestedRoots = null;
                 _current?.Dispose();
                 _current = run = CancellationTokenSource.CreateLinkedTokenSource(stopping);
             }
 
-            try { await ScanAsync(roots, run.Token); }
+            var finished = false;
+            try
+            {
+                await ScanAsync(roots, kind, run.Token);
+                finished = true;
+            }
             catch (OperationCanceledException) { /* replaced by a newer request, or stopped */ }
-            catch (Exception ex) { _logger.LogWarning("Face scan of {Root} failed: {Msg}", _scope, ex.Message); }
+            catch (Exception ex) { _logger.LogWarning("Face scan of {Root} failed: {Msg}", _root, ex.Message); }
             finally { Volatile.Write(ref _active, false); }
+
+            // New files asked for meanwhile were left for now; this is now.
+            if (finished && kind != FaceScanKind.New)
+                lock (_gate)
+                {
+                    if (_requestedRoots != null) continue;
+                    Request(roots, FaceScanKind.New);
+                    _wake.Release();
+                }
         }
     }
 
-    private async Task ScanAsync(IReadOnlyList<string> roots, CancellationToken cancel)
+    private async Task ScanAsync(IReadOnlyList<string> roots, FaceScanKind kind, CancellationToken cancel)
     {
         if (!_analyzer.Available || roots.Count == 0) return;
 
         // Listing goes through the library index, which is usually warm already.
         var files = await Task.Run(() => _fs.Across(roots), cancel);
         var mode = _settings.VideoFaces;
+        var since = kind == FaceScanKind.All ? _store.RescanSince : null;
 
         // Photos someone is already tagged on go first — they are what the model
         // learns from, so suggestions get useful long before the scan finishes.
         var pending = files
             .Where(f => !IsSkipped(f, mode))
-            .Where(f => _store.TryGet(f.FilePath, f.Size, MtimeOf(f)) is not { } known || !IsCurrent(known, f, mode))
-            .OrderByDescending(f => f.Tags.People.Count > 0)
-            .ThenBy(f => f.Type == "video")
-            .ThenByDescending(f => f.Tags.DateTaken ?? f.Modified)
+            .Select(f => (File: f, Work: WorkFor(f, _store.TryGet(f.FilePath, f.Size, MtimeOf(f)), kind, mode, since)))
+            .Where(x => x.Work != FaceWork.None)
+            .OrderByDescending(x => x.File.Tags.People.Count > 0)
+            .ThenBy(x => x.File.Type == "video")
+            .ThenByDescending(x => x.File.Tags.DateTaken ?? x.File.Modified)
             .ToList();
 
-        _scope = FileSystemService.Scope(roots);
-        _root = _scope;
+        _root = FileSystemService.Scope(roots);
         Interlocked.Exchange(ref _processed, 0);
         Interlocked.Exchange(ref _total, pending.Count);
-        if (pending.Count == 0) return;
 
-        Volatile.Write(ref _active, true);
-        _logger.LogInformation("Face scan of {Root}: {Count} files to analyse", _scope, pending.Count);
+        if (pending.Count > 0)
+        {
+            Volatile.Write(ref _active, true);
+            _logger.LogInformation("Face scan ({Kind}) of {Root}: {Count} files to analyse", kind, _root, pending.Count);
 
-        // Decoding is the slow step, so the threads the settings allow go to files
-        // side by side; the models are shared out among them by the analyzer.
-        var workers = _analyzer.CurrentPlan().Workers;
-        await Parallel.ForEachAsync(pending,
-            new ParallelOptions { MaxDegreeOfParallelism = workers, CancellationToken = cancel },
-            async (file, token) =>
-            {
-                await EnsureAnalyzedAsync(file, token);
-                Interlocked.Increment(ref _processed);
-            });
+            // Decoding is the slow step, so the threads the settings allow go to files
+            // side by side; the models are shared out among them by the analyzer.
+            var workers = _analyzer.CurrentPlan().Workers;
+            await Parallel.ForEachAsync(pending,
+                new ParallelOptions { MaxDegreeOfParallelism = workers, CancellationToken = cancel },
+                async (item, token) =>
+                {
+                    await (item.Work switch
+                    {
+                        FaceWork.Redo => ReanalyzeAsync(item.File, deep: false, token),
+                        FaceWork.Deep => ReanalyzeAsync(item.File, deep: true, token),
+                        _ => EnsureAnalyzedAsync(item.File, token)
+                    });
+                    Interlocked.Increment(ref _processed);
+                });
 
-        _logger.LogInformation("Face scan of {Root} finished", _scope);
+            _logger.LogInformation("Face scan ({Kind}) of {Root} finished", kind, _root);
+        }
+
+        if (since != null) _store.EndRescan();
     }
+}
+
+/// <summary>What a pass over the library is for.</summary>
+[JsonConverter(typeof(JsonStringEnumConverter<FaceScanKind>))]
+public enum FaceScanKind
+{
+    /// <summary>Files not analysed yet, or less thoroughly than the settings ask.</summary>
+    New,
+    /// <summary>Every file again; what the user said about faces carries over.</summary>
+    All,
+    /// <summary>Files where no clear face was found, looked at again much more closely.</summary>
+    Deep
+}
+
+/// <summary>What a pass does with one file.</summary>
+public enum FaceWork
+{
+    None,
+    /// <summary>Analysed in the ordinary way, unless someone else just did.</summary>
+    Analyze,
+    /// <summary>Analysed in the ordinary way although what is stored is current.</summary>
+    Redo,
+    /// <summary>Looked at with every extra look the analyzer has.</summary>
+    Deep
 }
 
 public class FaceScanStatus
@@ -216,7 +347,19 @@ public class FaceScanStatus
     /// <summary>False when the models could not be loaded; nothing will ever be found.</summary>
     public bool Available { get; set; }
     public bool Active { get; set; }
+    public FaceScanKind Kind { get; set; }
     public string Root { get; set; } = "";
     public long Processed { get; set; }
     public long Total { get; set; }
+    /// <summary>A full rescan was stopped before it got through everything, and can be carried on.</summary>
+    public bool RescanPending { get; set; }
+}
+
+public class FaceScanPlan
+{
+    /// <summary>Files a full rescan would analyse (what is left, when one is under way).</summary>
+    public int All { get; set; }
+    /// <summary>Files without a clear face that a deep look would go over.</summary>
+    public int Deep { get; set; }
+    public bool RescanPending { get; set; }
 }

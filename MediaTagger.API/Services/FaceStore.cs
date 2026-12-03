@@ -17,9 +17,11 @@ public sealed record DetectedFace(float X, float Y, float W, float H, float Scor
 
 /// <summary>
 /// What analysing one version of a file found. An empty list is a valid answer.
-/// <see cref="Method"/> says how it was analysed, so files done an older way can be redone.
+/// <see cref="Method"/> says how it was analysed, so files done an older way can be redone;
+/// <see cref="Analyzed"/> is when (UTC ticks, 0 for files from before it was kept).
 /// </summary>
-public sealed record StoredFileFaces(long Size, long Mtime, int Width, int Height, StoredFace[] Faces, int Method = 1);
+public sealed record StoredFileFaces(long Size, long Mtime, int Width, int Height, StoredFace[] Faces, int Method = 1,
+    long Analyzed = 0);
 
 /// <summary>One unnamed photo face, with the path the thumbnail API can open.</summary>
 public sealed record UnnamedPhoto(string FilePath, StoredFace Face, int Width, int Height);
@@ -32,8 +34,8 @@ public sealed record UnnamedPhoto(string FilePath, StoredFace Face, int Width, i
 /// </summary>
 public class FaceStore : IDisposable
 {
-    private const string CacheFolderName = ".cache";
     private const string DatabaseFileName = "faces.db";
+    private const string RescanKey = "rescan_since";
     /// <summary>
     /// When a file is analysed again, a new face this close to an old one is the same
     /// person, and inherits what the user said about the old one.
@@ -52,6 +54,7 @@ public class FaceStore : IDisposable
     private readonly ConcurrentDictionary<long, byte> _unnamedSkips = new();
 
     private long _version;
+    private long? _rescanSince;
 
     /// <summary>Bumped on every change, so derived data knows when to rebuild.</summary>
     public long Version => Interlocked.Read(ref _version);
@@ -59,7 +62,7 @@ public class FaceStore : IDisposable
     public FaceStore(CacheLocator locator, ILogger<FaceStore> logger)
     {
         _logger = logger;
-        var path = locator.GetFilePath(CacheFolderName, DatabaseFileName);
+        var path = locator.GetFilePath(DatabaseFileName);
 
         _connection = new SqliteConnection(new SqliteConnectionStringBuilder
         {
@@ -96,6 +99,7 @@ public class FaceStore : IDisposable
         // Added later; databases from before them get the columns with the old meaning.
         EnsureColumn("files", "method", "INTEGER NOT NULL DEFAULT 1");
         EnsureColumn("faces", "time", "REAL");
+        EnsureColumn("files", "analyzed", "INTEGER NOT NULL DEFAULT 0");
         Execute("CREATE TABLE IF NOT EXISTS labels (face_id INTEGER PRIMARY KEY, person TEXT NOT NULL)");
         Execute("""
             CREATE TABLE IF NOT EXISTS rejections (
@@ -106,6 +110,7 @@ public class FaceStore : IDisposable
             """);
         // A face the user passed over in the unnamed queue. Lost if that file is analysed again.
         Execute("CREATE TABLE IF NOT EXISTS unnamed_skips (face_id INTEGER PRIMARY KEY)");
+        Execute("CREATE TABLE IF NOT EXISTS meta (key TEXT PRIMARY KEY, value TEXT NOT NULL)");
 
         Load();
         _logger.LogInformation("Face store: {Path} ({Files} files, {Faces} faces)",
@@ -129,6 +134,7 @@ public class FaceStore : IDisposable
     {
         var key = VolumeKey.For(filePath);
         var stored = new StoredFace[faces.Count];
+        var analyzed = DateTime.UtcNow.Ticks;
 
         lock (_gate)
         {
@@ -154,8 +160,10 @@ public class FaceStore : IDisposable
             }
 
             using (var upsert = Command("""
-                INSERT INTO files (volume, path, size, mtime, width, height, method) VALUES ($v, $p, $size, $mtime, $w, $h, $m)
-                ON CONFLICT(volume, path) DO UPDATE SET size = $size, mtime = $mtime, width = $w, height = $h, method = $m
+                INSERT INTO files (volume, path, size, mtime, width, height, method, analyzed)
+                VALUES ($v, $p, $size, $mtime, $w, $h, $m, $a)
+                ON CONFLICT(volume, path) DO UPDATE
+                SET size = $size, mtime = $mtime, width = $w, height = $h, method = $m, analyzed = $a
                 """, tx))
             {
                 upsert.Parameters.AddWithValue("$v", key.Volume);
@@ -165,6 +173,7 @@ public class FaceStore : IDisposable
                 upsert.Parameters.AddWithValue("$w", width);
                 upsert.Parameters.AddWithValue("$h", height);
                 upsert.Parameters.AddWithValue("$m", method);
+                upsert.Parameters.AddWithValue("$a", analyzed);
                 upsert.ExecuteNonQuery();
             }
 
@@ -229,7 +238,7 @@ public class FaceStore : IDisposable
             }
         }
 
-        var result = new StoredFileFaces(size, mtime, width, height, stored, method);
+        var result = new StoredFileFaces(size, mtime, width, height, stored, method, analyzed);
         _files[key] = result;
         Interlocked.Increment(ref _version);
         return result;
@@ -483,6 +492,62 @@ public class FaceStore : IDisposable
         Interlocked.Increment(ref _version);
     }
 
+    /// <summary>Takes back a "no": the face may be offered as <paramref name="person"/> again.</summary>
+    public void Unreject(long faceId, string person)
+    {
+        var normalized = person.ToLowerInvariant();
+        lock (_gate)
+        {
+            using var command = Command("DELETE FROM rejections WHERE face_id = $id AND person = $p");
+            command.Parameters.AddWithValue("$id", faceId);
+            command.Parameters.AddWithValue("$p", normalized);
+            command.ExecuteNonQuery();
+        }
+        _rejections.TryRemove((faceId, normalized), out _);
+        Interlocked.Increment(ref _version);
+    }
+
+    /// <summary>Every "no" the user gave, with the person in lower case as it is stored.</summary>
+    public List<(long FaceId, string Person)> Rejections() => _rejections.Keys.ToList();
+
+    /// <summary>
+    /// When the current full rescan began (UTC ticks), or null when none is under way.
+    /// Files analysed before it are still to be redone; kept across restarts, so a
+    /// stopped rescan carries on where it was.
+    /// </summary>
+    public long? RescanSince
+    {
+        get { lock (_gate) return _rescanSince; }
+    }
+
+    /// <summary>Starts a full rescan, or keeps the unfinished one. Returns when it began.</summary>
+    public long BeginRescan()
+    {
+        lock (_gate)
+        {
+            if (_rescanSince is { } since) return since;
+            var now = DateTime.UtcNow.Ticks;
+            using var command = Command("INSERT OR REPLACE INTO meta (key, value) VALUES ($k, $v)");
+            command.Parameters.AddWithValue("$k", RescanKey);
+            command.Parameters.AddWithValue("$v", now.ToString(System.Globalization.CultureInfo.InvariantCulture));
+            command.ExecuteNonQuery();
+            _rescanSince = now;
+            return now;
+        }
+    }
+
+    /// <summary>The full rescan got through everything.</summary>
+    public void EndRescan()
+    {
+        lock (_gate)
+        {
+            using var command = Command("DELETE FROM meta WHERE key = $k");
+            command.Parameters.AddWithValue("$k", RescanKey);
+            command.ExecuteNonQuery();
+            _rescanSince = null;
+        }
+    }
+
     private void Load()
     {
         var faces = new Dictionary<(string, string), List<StoredFace>>();
@@ -501,7 +566,7 @@ public class FaceStore : IDisposable
             }
         }
 
-        using (var command = Command("SELECT volume, path, size, mtime, width, height, method FROM files"))
+        using (var command = Command("SELECT volume, path, size, mtime, width, height, method, analyzed FROM files"))
         using (var reader = command.ExecuteReader())
         {
             while (reader.Read())
@@ -509,7 +574,7 @@ public class FaceStore : IDisposable
                 var key = (reader.GetString(0), reader.GetString(1));
                 _files[key] = new StoredFileFaces(reader.GetInt64(2), reader.GetInt64(3), reader.GetInt32(4),
                     reader.GetInt32(5), faces.TryGetValue(key, out var list) ? list.ToArray() : Array.Empty<StoredFace>(),
-                    reader.GetInt32(6));
+                    reader.GetInt32(6), reader.GetInt64(7));
             }
         }
 
@@ -524,6 +589,14 @@ public class FaceStore : IDisposable
         using (var command = Command("SELECT face_id FROM unnamed_skips"))
         using (var reader = command.ExecuteReader())
             while (reader.Read()) _unnamedSkips[reader.GetInt64(0)] = 0;
+
+        using (var command = Command("SELECT value FROM meta WHERE key = $k"))
+        {
+            command.Parameters.AddWithValue("$k", RescanKey);
+            if (command.ExecuteScalar() is string value && long.TryParse(value, System.Globalization.NumberStyles.Integer,
+                    System.Globalization.CultureInfo.InvariantCulture, out var since))
+                _rescanSince = since;
+        }
     }
 
     /// <summary>

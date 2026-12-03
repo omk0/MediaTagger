@@ -9,7 +9,8 @@ interface Props {
   roots: string[]
   /** Names already learned, offered as the field’s suggestions. */
   names: string[]
-  onNamed: (filePath: string, person: string) => void
+  /** ruleGroups: by file, the groups the group rules added along with the name. */
+  onNamed: (filePath: string, person: string, ruleGroups?: Record<string, string[]>) => void
 }
 
 /** One unnamed photo face at a time. Mounted only while the queue is open, so nothing is fetched before that. */
@@ -49,8 +50,8 @@ export function UnnamedFaces({ roots, names, onNamed }: Props) {
     const person = draft.trim()
     setBusy(true)
     try {
-      await facesApi.accept([{ faceId: current.faceId, filePath: current.filePath, person }])
-      onNamed(current.filePath, person)
+      const res = await facesApi.accept([{ faceId: current.faceId, filePath: current.filePath, person }])
+      onNamed(current.filePath, person, res.data.ruleGroups)
       advance(queue!.slice(1))
     } catch { /* leave the face so the name can be tried again */ }
     finally { setBusy(false) }

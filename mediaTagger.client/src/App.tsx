@@ -2,8 +2,9 @@ import React, { useState, useEffect, useCallback, useMemo } from 'react'
 import {
   Box, CssBaseline, ThemeProvider, createTheme, LinearProgress,
   Typography, Tabs, Tab, Divider, Button, TextField,
-  Menu, MenuItem, Tooltip, IconButton, Chip
+  Menu, MenuItem, Tooltip, IconButton, Chip, Drawer, useMediaQuery
 } from '@mui/material'
+import MenuIcon from '@mui/icons-material/Menu'
 import FolderIcon from '@mui/icons-material/Folder'
 import FolderOpenIcon from '@mui/icons-material/FolderOpen'
 import MapIcon from '@mui/icons-material/Map'
@@ -31,8 +32,9 @@ import { PlacesPanel } from './components/PlacesPanel'
 import { RecapsPanel } from './components/RecapsPanel'
 import { SettingsDialog } from './components/SettingsDialog'
 import { ServerConnect } from './components/ServerConnect'
+import { GroupRulesDialog } from './components/GroupRulesDialog'
 import {
-  mediaApi, settingsApi, facesApi, apiIsLocal, AppSettings, ScanProgress, RenameResponse,
+  mediaApi, settingsApi, facesApi, apiIsLocal, apiIsOpen, AppSettings, ScanProgress, RenameResponse,
   MediaFile, FileTags, FolderNode, AllTagsResponse, SearchRequest, BulkTagsRequest, SortByDateResponse,
   checkServer, unlockServer, onAccessDenied, readAccessKey
 } from './api/client'
@@ -49,6 +51,16 @@ const darkTheme = createTheme({
   shape: { borderRadius: 8 },
   typography: { fontFamily: '"Inter", "Roboto", sans-serif' }
 })
+
+// The tabs along the top, in order. A phone has room for the icons only.
+const VIEWS = [
+  { label: 'Галерея', icon: <PhotoLibraryIcon fontSize="small" /> },
+  { label: 'Бібліотека', icon: <CollectionsIcon fontSize="small" /> },
+  { label: 'Мапа', icon: <MapIcon fontSize="small" /> },
+  { label: 'Обличчя', icon: <FaceIcon fontSize="small" /> },
+  { label: 'Місця', icon: <AddLocationAltIcon fontSize="small" /> },
+  { label: 'Спогади', icon: <AutoAwesomeIcon fontSize="small" /> }
+]
 
 const MAX_RECENT = 8
 // Often enough to look live, rare enough to stay out of the scan's way.
@@ -105,6 +117,37 @@ function withSuggestions(list: string[], extra: string[], ignoreCase = false): s
   return fresh.length ? [...list, ...fresh].sort((a, b) => a.localeCompare(b)) : list
 }
 
+/**
+ * The folder sidebar: docked beside the gallery on a wide screen. On a narrow one it
+ * would leave the gallery no room, so it slides over it from the menu button instead.
+ */
+function SidebarFrame({ docked, open, onClose, children }: {
+  docked: boolean
+  open: boolean
+  onClose: () => void
+  children: React.ReactNode
+}) {
+  if (docked) {
+    return (
+      <Box sx={{
+        width: 240, flexShrink: 0, bgcolor: 'background.paper',
+        borderRight: '1px solid', borderColor: 'divider',
+        display: 'flex', flexDirection: 'column'
+      }}>
+        {children}
+      </Box>
+    )
+  }
+  return (
+    // Kept mounted so the folder tree remembers what was expanded between openings.
+    // No elevation tint: the same colour as the docked sidebar.
+    <Drawer open={open} onClose={onClose} ModalProps={{ keepMounted: true }}
+      PaperProps={{ sx: { width: 280, maxWidth: '85vw', backgroundImage: 'none' } }}>
+      {children}
+    </Drawer>
+  )
+}
+
 export default function App() {
   const { selectFolder } = useElectron()
   const [settings, setSettings] = useState<AppSettings>({ defaultFolder: '', recentFolders: [], libraryFolders: [] })
@@ -127,6 +170,12 @@ export default function App() {
   const [renameTarget, setRenameTarget] = useState<RenameTarget | null>(null)
   const [moveTarget, setMoveTarget] = useState<MoveTarget | null>(null)
   const [sortFolder, setSortFolder] = useState<{ path: string; name: string } | null>(null)
+  const [rulesOpen, setRulesOpen] = useState(false)
+  // Below md the sidebar is a drawer, open only while a folder is being picked.
+  // App sets up the theme itself, so it reads the breakpoints from it directly.
+  const compact = useMediaQuery(darkTheme.breakpoints.down('md'), { noSsr: true })
+  const phone = useMediaQuery(darkTheme.breakpoints.down('sm'), { noSsr: true })
+  const [navOpen, setNavOpen] = useState(false)
   // Browsing a folder includes everything below it unless the user says otherwise.
   const [recursive, setRecursive] = useState(true)
   const [scan, setScan] = useState<ScanProgress | null>(null)
@@ -138,8 +187,8 @@ export default function App() {
   // map pins — know their data is stale and can refetch when next shown.
   const [tagsVersion, setTagsVersion] = useState(0)
   const markTagsChanged = useCallback(() => setTagsVersion(v => v + 1), [])
-  // Localhost is open. A NAS answers /health with auth:true and the window asks once.
-  const [access, setAccess] = useState<'checking' | 'offline' | 'need-key' | 'ready'>(apiIsLocal ? 'ready' : 'checking')
+  // Plain-HTTP localhost is open. An API on the network answers /health with auth:true and the window asks once.
+  const [access, setAccess] = useState<'checking' | 'offline' | 'need-key' | 'ready'>(apiIsOpen ? 'ready' : 'checking')
   const [keyDraft, setKeyDraft] = useState('')
   const [keyError, setKeyError] = useState('')
   const [connectAttempt, setConnectAttempt] = useState(0)
@@ -196,7 +245,7 @@ export default function App() {
   useEffect(() => { if (apiIsLocal) void checkServer() }, [])
 
   useEffect(() => {
-    if (apiIsLocal) return
+    if (apiIsOpen) return
     let cancelled = false
     setAccess('checking')
     checkServer().then(async state => {
@@ -428,14 +477,14 @@ export default function App() {
   // own Delete, and a key pressed while typing belongs to the field.
   useEffect(() => {
     const onKey = (e: KeyboardEvent) => {
-      if (e.key !== 'Delete' || tab !== 0 || lightboxFile || settingsOpen || deleteRequest) return
+      if (e.key !== 'Delete' || tab !== 0 || lightboxFile || settingsOpen || rulesOpen || deleteRequest) return
       const target = e.target as HTMLElement | null
       if (target?.closest('input, textarea, [contenteditable="true"]')) return
       if (selection.length) setDeleteRequest(selection)
     }
     window.addEventListener('keydown', onKey)
     return () => window.removeEventListener('keydown', onKey)
-  }, [tab, lightboxFile, settingsOpen, deleteRequest, selection])
+  }, [tab, lightboxFile, settingsOpen, rulesOpen, deleteRequest, selection])
 
   // Called from map lightbox "show in app" button
   const handleShowInApp = useCallback((file: MediaFile) => {
@@ -477,9 +526,10 @@ export default function App() {
   }, [])
 
   // A bulk add is the same merge on every selected file, so it is applied to what
-  // is already loaded instead of downloading the folder again.
-  const handleTagsSaved = useCallback((applied: BulkTagsRequest) => {
-    const touched = new Set(applied.filePaths)
+  // is already loaded instead of downloading the folder again. The groups rules added
+  // differ from file to file and come separately.
+  const handleTagsSaved = useCallback((applied: BulkTagsRequest, ruleGroups: Record<string, string[]> = {}) => {
+    const touched = new Set([...applied.filePaths, ...Object.keys(ruleGroups)])
     const place = applied.place?.trim()
     const photographer = applied.photographer?.trim()
     setFiles(prev => prev.map(f => (touched.has(f.filePath)
@@ -488,16 +538,21 @@ export default function App() {
           tags: {
             ...f.tags,
             people: mergeTagList(f.tags.people, applied.people),
-            groups: mergeTagList(f.tags.groups, applied.groups),
+            groups: mergeTagList(f.tags.groups, [...applied.groups, ...(ruleGroups[f.filePath] ?? [])]),
             albums: mergeTagList(f.tags.albums, applied.albums),
             place: place || f.tags.place,
             photographer: photographer || f.tags.photographer
           }
         }
       : f)))
-    rememberTags(applied)
+    rememberTags({ ...applied, groups: [...applied.groups, ...Object.values(ruleGroups).flat()] })
     markTagsChanged()
   }, [rememberTags, markTagsChanged])
+
+  // Rules run over the library touch only groups.
+  const handleRuleGroups = useCallback((ruleGroups: Record<string, string[]>) => {
+    handleTagsSaved({ filePaths: [], people: [], groups: [], albums: [] }, ruleGroups)
+  }, [handleTagsSaved])
 
   // A tag chip saved itself. Patch what is already loaded rather than reloading the
   // folder — loadFiles clears the selection, which would close the panel mid-edit.
@@ -537,6 +592,7 @@ export default function App() {
   }, [markTagsChanged])
 
   const isDefault = !!rootPath && folderKey(settings.defaultFolder) === folderKey(rootPath)
+  const searchBar = <SearchBar allTags={allTags} roots={libraryRoots} onSearch={handleSearch} />
 
   if (access !== 'ready') {
     return (
@@ -547,7 +603,7 @@ export default function App() {
           bgcolor: 'background.default', p: 2
         }}>
           <Box sx={{
-            width: 380, p: 3, bgcolor: 'background.paper', borderRadius: 2,
+            width: '100%', maxWidth: 380, p: 3, bgcolor: 'background.paper', borderRadius: 2,
             display: 'flex', flexDirection: 'column', gap: 1.5
           }}>
             <Typography variant="h6">Підключення до сервера</Typography>
@@ -566,7 +622,7 @@ export default function App() {
             {access === 'need-key' && (
               <>
                 <Typography color="text.secondary">
-                  Сервер у мережі закритий ключем. Він написаний у консолі API на NAS і у файлі access-key.txt.
+                  Сервер у мережі закритий ключем. Він написаний у консолі API і у файлі access-key.txt у каталозі кешу.
                 </Typography>
                 <TextField size="small" type="password" label="Ключ доступу" value={keyDraft} autoFocus
                   error={!!keyError} helperText={keyError}
@@ -584,14 +640,14 @@ export default function App() {
   return (
     <ThemeProvider theme={darkTheme}>
       <CssBaseline />
-      <Box sx={{ display: 'flex', height: '100vh', overflow: 'hidden', bgcolor: 'background.default' }}>
+      <Box sx={{
+        display: 'flex', height: '100vh', overflow: 'hidden', bgcolor: 'background.default',
+        // A phone's vh counts the space under its address bar, which cut off the bottom.
+        '@supports (height: 100dvh)': { height: '100dvh' }
+      }}>
 
         {/* Sidebar */}
-        <Box sx={{
-          width: 240, flexShrink: 0, bgcolor: 'background.paper',
-          borderRight: '1px solid', borderColor: 'divider',
-          display: 'flex', flexDirection: 'column'
-        }}>
+        <SidebarFrame docked={!compact} open={navOpen} onClose={() => setNavOpen(false)}>
           <Box sx={{ p: 1.5, display: 'flex', alignItems: 'center', gap: 1, borderBottom: '1px solid', borderColor: 'divider' }}>
             <PhotoLibraryIcon sx={{ color: 'primary.main', fontSize: 20 }} />
             <Typography variant="subtitle2" fontWeight={700} sx={{ flex: 1 }}>MediaTagger</Typography>
@@ -615,6 +671,7 @@ export default function App() {
                 if (e.key !== 'Enter' || !pathDraft.trim()) return
                 addRoot(pathDraft.trim())
                 setPathDraft('')
+                setNavOpen(false)
               }} />
             {settings.recentFolders.length > 0 && (
               <>
@@ -628,7 +685,7 @@ export default function App() {
                   onClose={() => setRecentAnchor(null)}
                   PaperProps={{ sx: { maxWidth: 360 } }}>
                   {settings.recentFolders.map(f => (
-                    <MenuItem key={f} onClick={() => { openFolder(f); setRecentAnchor(null) }}
+                    <MenuItem key={f} onClick={() => { openFolder(f); setRecentAnchor(null); setNavOpen(false) }}
                       sx={{ fontSize: '0.8rem' }}>
                       <FolderOpenIcon fontSize="small" sx={{ mr: 1, color: 'warning.main', flexShrink: 0 }} />
                       <Typography variant="body2" noWrap title={f}>{f}</Typography>
@@ -647,7 +704,7 @@ export default function App() {
               {libraryRoots.map(folder => (
                 <Box key={folderKey(folder)} sx={{ display: 'flex', alignItems: 'center', gap: 0.5 }}>
                   <Button fullWidth size="small" variant="text"
-                    onClick={() => openFolder(folder)}
+                    onClick={() => { openFolder(folder); setNavOpen(false) }}
                     sx={{
                       justifyContent: 'flex-start', fontSize: '0.75rem', minWidth: 0,
                       color: folderKey(folder) === folderKey(rootPath) ? 'primary.main' : 'text.secondary',
@@ -684,7 +741,7 @@ export default function App() {
               <Chip icon={<BookmarkIcon />}
                 label={settings.defaultFolder.split(/[\\/]/).pop()}
                 size="small" color="primary" variant="outlined"
-                onClick={() => openFolder(settings.defaultFolder)}
+                onClick={() => { openFolder(settings.defaultFolder); setNavOpen(false) }}
                 title={settings.defaultFolder}
                 sx={{ maxWidth: '100%', fontSize: '0.7rem' }} />
             </Box>
@@ -693,7 +750,7 @@ export default function App() {
           <Box sx={{ flex: 1, overflowY: 'auto', py: 0.5 }}>
             {folderTree ? (
               <FolderTreeNode node={folderTree} selectedPath={currentFolder}
-                onSelect={path => { setCurrentFolder(path); loadFiles(path) }}
+                onSelect={path => { setCurrentFolder(path); loadFiles(path); setNavOpen(false) }}
                 onRename={node => setRenameTarget({ path: node.path, name: node.name, kind: 'folder' })}
                 onMove={node => setMoveTarget({ path: node.path, name: node.name, kind: 'folder' })}
                 onSort={node => setSortFolder({ path: node.path, name: node.name })} />
@@ -703,33 +760,36 @@ export default function App() {
               </Typography>
             )}
           </Box>
-        </Box>
+        </SidebarFrame>
 
         {/* Main */}
         <Box sx={{ flex: 1, display: 'flex', flexDirection: 'column', overflow: 'hidden' }}>
           <Box sx={{ display: 'flex', alignItems: 'center', borderBottom: '1px solid',
             borderColor: 'divider', bgcolor: 'background.paper' }}>
-            <Tabs value={tab} onChange={(_, v) => setTab(v)} sx={{ minHeight: 44 }}>
-              <Tab icon={<PhotoLibraryIcon fontSize="small" />} iconPosition="start"
-                label="Галерея" sx={{ minHeight: 44, py: 0 }} />
-              <Tab icon={<CollectionsIcon fontSize="small" />} iconPosition="start"
-                label="Бібліотека" sx={{ minHeight: 44, py: 0 }} />
-              <Tab icon={<MapIcon fontSize="small" />} iconPosition="start"
-                label="Мапа" sx={{ minHeight: 44, py: 0 }} />
-              <Tab icon={<FaceIcon fontSize="small" />} iconPosition="start"
-                label="Обличчя" sx={{ minHeight: 44, py: 0 }} />
-              <Tab icon={<AddLocationAltIcon fontSize="small" />} iconPosition="start"
-                label="Місця" sx={{ minHeight: 44, py: 0 }} />
-              <Tab icon={<AutoAwesomeIcon fontSize="small" />} iconPosition="start"
-                label="Спогади" sx={{ minHeight: 44, py: 0 }} />
+            {compact && (
+              <IconButton aria-label="Папки" onClick={() => setNavOpen(true)} sx={{ mx: 0.5 }}>
+                <MenuIcon />
+              </IconButton>
+            )}
+            {/* Icons share a phone's width evenly; a little wider, the tabs scroll
+                rather than push anything off the screen. */}
+            <Tabs value={tab} onChange={(_, v) => setTab(v)} sx={{ minHeight: 44, flex: phone ? 1 : undefined }}
+              variant={phone ? 'fullWidth' : compact ? 'scrollable' : 'standard'} scrollButtons={false}>
+              {VIEWS.map(view => (
+                <Tab key={view.label} icon={view.icon} iconPosition="start" aria-label={view.label}
+                  label={phone ? undefined : view.label}
+                  sx={{ minHeight: 44, py: 0, minWidth: phone ? 0 : undefined }} />
+              ))}
             </Tabs>
-            <Divider orientation="vertical" flexItem sx={{ mx: 1 }} />
-            {tab === 0 && (
+            {!compact && <Divider orientation="vertical" flexItem sx={{ mx: 1 }} />}
+            {tab === 0 && !compact && (
               <Box sx={{ flex: 1 }}>
-                <SearchBar allTags={allTags} roots={libraryRoots} onSearch={handleSearch} />
+                {searchBar}
               </Box>
             )}
           </Box>
+          {/* Beside the tabs a narrow screen has no room left for it */}
+          {tab === 0 && compact && searchBar}
 
           {/* Indexing progress — the first scan of a folder is the slow one */}
           {scan && (
@@ -753,8 +813,10 @@ export default function App() {
           )}
 
           <Box sx={{ flex: 1, overflow: 'hidden', display: 'flex' }}>
+            {/* On a phone the tags panel covers the gallery instead, which keeps its
+                place in the scroll for when the panel closes. */}
             <Box sx={{ flex: 1, overflow: 'auto', transition: 'margin-right 0.2s',
-              mr: selection.length > 0 ? '340px' : 0 }}>
+              mr: selection.length > 0 && !phone ? '340px' : 0 }}>
 
               {/* Gallery — always mounted, hidden when not active. It fills the pane
                   and scrolls inside itself, which is what lets it draw only the
@@ -786,7 +848,8 @@ export default function App() {
               {/* Library — always mounted, hidden when not active */}
               <Box sx={{ display: tab === 1 ? 'block' : 'none', height: '100%' }}>
                 <LibraryPanel roots={libraryRoots} refreshKey={tagsVersion}
-                  active={tab === 1} onFilter={handleLibraryFilter} onPeopleRenamed={handlePeopleRenamed} />
+                  active={tab === 1} onFilter={handleLibraryFilter} onPeopleRenamed={handlePeopleRenamed}
+                  onOpenGroupRules={() => setRulesOpen(true)} />
               </Box>
 
               {/* Map — always mounted, hidden when not active — preserves zoom/pan state */}
@@ -828,6 +891,7 @@ export default function App() {
               roots={libraryRoots}
               defaultPhotographer={settings.defaultPhotographer ?? ''}
               onDelete={setDeleteRequest}
+              onView={setLightboxFile}
             />
           </Box>
         </Box>
@@ -859,7 +923,11 @@ export default function App() {
       <SortFolderDialog folder={sortFolder} onCancel={() => setSortFolder(null)} onSorted={handleSorted} />
 
       <SettingsDialog open={settingsOpen} settings={settings} people={allTags.people}
-        onChange={saveSettings} onClose={() => setSettingsOpen(false)} />
+        onChange={saveSettings} onClose={() => setSettingsOpen(false)}
+        onOpenGroupRules={() => { setSettingsOpen(false); setRulesOpen(true) }} />
+
+      <GroupRulesDialog open={rulesOpen} roots={libraryRoots} allTags={allTags}
+        onApplied={handleRuleGroups} onClose={() => setRulesOpen(false)} />
     </ThemeProvider>
   )
 }

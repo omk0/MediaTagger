@@ -4,10 +4,19 @@ import { FeatureId, FEATURE_UNSUPPORTED, featureForUrl, offeredFeatures, support
 export { FEATURES, FEATURE_UNSUPPORTED } from '../features'
 export type { FeatureId } from '../features'
 
+/** The built page over http(s) was served by the API itself (a phone or tablet browser), so the API is wherever the page is. */
+function servingOrigin(): string | undefined {
+  if (!import.meta.env.PROD || typeof window === 'undefined') return undefined
+  const { protocol, origin } = window.location
+  return protocol === 'http:' || protocol === 'https:' ? origin : undefined
+}
+
 // Where the UI calls the API. Electron's runtime value wins (a packaged app
-// pointed at a NAS), then the Vite env, then this machine.
+// pointed at a NAS), then the API that served this page, then the Vite env,
+// then this machine.
 const API_ORIGIN: string = (
   (typeof window !== 'undefined' ? window.electronAPI?.apiOrigin : undefined) ||
+  servingOrigin() ||
   import.meta.env.MEDIATAGGER_API_URL ||
   import.meta.env.VITE_API_ORIGIN ||
   'http://localhost:5001'
@@ -24,6 +33,12 @@ function apiHostIsLocal(origin: string): boolean {
 
 /** False when MEDIATAGGER_API_URL (or the Electron override) points at another machine. */
 export const apiIsLocal = apiHostIsLocal(API_ORIGIN)
+
+/**
+ * The API on this machine over plain HTTP never asks for a key. Over HTTPS it is also
+ * listening on the network, and then even localhost has to present the key.
+ */
+export const apiIsOpen = apiIsLocal && API_ORIGIN.startsWith('http:')
 
 const api = axios.create({ baseURL: `${API_ORIGIN}/api` })
 
@@ -61,7 +76,7 @@ function frameParam(time?: number | null): string {
 
 const accessDenied = new Set<() => void>()
 
-/** Fired when a network API rejects the saved key. Localhost never does this. */
+/** Fired when a network API rejects the saved key. Plain-HTTP localhost never does this. */
 export function onAccessDenied(listener: () => void): () => void {
   accessDenied.add(listener)
   return () => accessDenied.delete(listener)
@@ -74,7 +89,7 @@ api.interceptors.request.use(config => {
 })
 
 api.interceptors.response.use(response => response, error => {
-  if (!apiIsLocal && axios.isAxiosError(error) && error.response?.status === 401)
+  if (!apiIsOpen && axios.isAxiosError(error) && error.response?.status === 401)
     accessDenied.forEach(listener => listener())
   if (axios.isAxiosError(error) && error.response?.status === 404) {
     const feature = featureForUrl(error.config?.url ?? '')
@@ -210,6 +225,28 @@ export interface SortByDateResponse {
   undated: number
   settings: AppSettings
 }
+/** What a tag write did; ruleGroups lists, by file path, the groups the group rules added on top. */
+export interface TagsWriteResult { updated: number; ruleGroups: Record<string, string[]> }
+
+/** How many of a rule's people have to be on the photo. */
+export type GroupRuleMatch = 'Any' | 'All' | 'AtLeast'
+/**
+ * Adds a group to photos by who is on them, whenever the people or the place on a photo
+ * change. Rules only add: a group taken off by hand stays off until the people change.
+ */
+export interface GroupRule {
+  id: string; group: string; enabled: boolean
+  people: string[]; match: GroupRuleMatch
+  /** For 'AtLeast': how many of the people it takes. */
+  minCount: number
+  /** Nobody but these people on the photo. */
+  onlyThese: boolean
+  /** When not empty, the photo's place has to contain one of these. */
+  places: string[]
+}
+/** Photos a rule describes, and how many of them do not have its group yet. */
+export interface GroupRuleCount { id: string; matches: number; missing: number }
+
 export interface BulkTagsRequest {
   filePaths: string[]
   people: string[]
@@ -219,13 +256,20 @@ export interface BulkTagsRequest {
   photographer?: string
 }
 
+/** What a face scan goes over: new files, every file again, or a closer look where nobody was found. */
+export type FaceScanKind = 'New' | 'All' | 'Deep'
 export interface FaceScanStatus {
   available: boolean
   active: boolean
+  kind: FaceScanKind
   root: string
   processed: number
   total: number
+  /** A full rescan was stopped partway and can be carried on. */
+  rescanPending: boolean
 }
+/** Files a full rescan (or what is left of one) and a deep look would each go over. */
+export interface FaceScanPlan { all: number; deep: number; rescanPending: boolean }
 /** Where a face is: a box relative (0..1) to the picture, and for a video the frame (seconds in) it is on. */
 export interface FaceBox { x: number; y: number; w: number; h: number; time?: number | null }
 /** A face in a file. Width/height are the pixels the box was measured on. */
@@ -309,10 +353,10 @@ export const mediaApi = {
   getFolderTree: (rootPath: string) =>
     api.get<FolderNode>('/media/folder-tree', { params: { rootPath } }),
   updateTags: (filePath: string, tags: FileTags) =>
-    api.put('/media/tags', { filePath, tags }),
+    api.put<TagsWriteResult>('/media/tags', { filePath, tags }),
   // Adds tags across a selection; each file keeps its own notes, date and coordinates.
   bulkAddTags: (req: BulkTagsRequest) =>
-    api.put<number>('/media/tags/bulk', req),
+    api.put<TagsWriteResult>('/media/tags/bulk', req),
   getScanProgress: () =>
     api.get<ScanProgress>('/media/scan-progress'),
   folderExists: (folderPath: string) =>
@@ -358,8 +402,11 @@ export const mediaApi = {
 
 export const facesApi = {
   // Idempotent: files already analysed are skipped, so this is safe to call on every open.
-  scan: (roots: string | string[]) =>
-    api.post<FaceScanStatus>('/faces/scan', null, { params: rootQuery(roots) }),
+  // 'All' and 'Deep' go over files again; asking for new ones meanwhile leaves them running.
+  scan: (roots: string | string[], kind: FaceScanKind = 'New') =>
+    api.post<FaceScanStatus>('/faces/scan', null, { params: rootQuery(roots, { kind }) }),
+  plan: (roots: string | string[]) =>
+    api.get<FaceScanPlan>('/faces/plan', { params: rootQuery(roots) }),
   stop: () => api.post<FaceScanStatus>('/faces/stop'),
   status: () => api.get<FaceScanStatus>('/faces/status'),
   // Loads the models if they are not loaded yet, so the first call can take a second.
@@ -372,8 +419,9 @@ export const facesApi = {
   file: (roots: string | string[], filePath: string) =>
     api.get<FileFacesResponse>('/faces/file', { params: rootQuery(roots, { filePath }) }),
   // applyTags=false when the caller writes the tags itself (the side panel does).
+  // updated counts the faces; ruleGroups is only filled when the tags were written here.
   accept: (items: FaceDecision[], applyTags = true) =>
-    api.post<number>('/faces/accept', { items, applyTags }),
+    api.post<TagsWriteResult>('/faces/accept', { items, applyTags }),
   reject: (items: FaceDecision[]) =>
     api.post<number>('/faces/reject', items),
   // Asked for only after the user opens the unnamed queue. Photos, and only a handful.
@@ -381,6 +429,11 @@ export const facesApi = {
     api.get<FaceSuggestion[]>('/faces/unnamed', { params: rootQuery(roots, { limit }) }),
   skipUnnamed: (faceIds: number[]) =>
     api.post('/faces/unnamed/skip', faceIds),
+  // Faces turned down as someone, by person; score is how alike they look now.
+  rejections: (roots: string | string[]) =>
+    api.get<PersonSuggestions[]>('/faces/rejections', { params: rootQuery(roots) }),
+  unreject: (items: FaceDecision[]) =>
+    api.post<number>('/faces/unreject', items),
   // One name, or several folded into one. Tags under the roots and confirmed faces both move.
   renamePeople: (roots: string | string[], from: string[], to: string) =>
     api.post<number>('/faces/people', { rootPaths: asRoots(roots), from, to }),
@@ -398,6 +451,18 @@ export const placesApi = {
     api.get<PlaceSuggestionsResponse>('/places/suggestions', { params: rootQuery(roots) }),
   nearby: (roots: string | string[], lat: number, lng: number) =>
     api.get<PlaceCandidate[]>('/places/nearby', { params: rootQuery(roots, { lat, lng }) })
+}
+
+export const groupRulesApi = {
+  get: () => api.get<GroupRule[]>('/group-rules'),
+  // Saving changes no photo; tag writes from then on follow the rules.
+  save: (rules: GroupRule[]) => api.put<GroupRule[]>('/group-rules', rules),
+  // Counts for the rules as drafted, saved or not.
+  preview: (roots: string | string[], rules: GroupRule[]) =>
+    api.post<GroupRuleCount[]>('/group-rules/preview', { rootPaths: asRoots(roots), rules }),
+  // Saved, enabled rules over photos tagged already; no ids runs all of them.
+  apply: (roots: string | string[], ruleIds?: string[]) =>
+    api.post<TagsWriteResult>('/group-rules/apply', { rootPaths: asRoots(roots), ruleIds })
 }
 
 export const settingsApi = {

@@ -35,8 +35,16 @@ public class TagsService
     // together would otherwise each write back their own copy and one would vanish.
     private readonly object _writeGate = new();
 
+    // Absent in tests that only care about the tags themselves.
+    private readonly GroupRulesService? _rules;
+
     /// <summary>Raised with the folder path whenever its tags file is rewritten.</summary>
     public event Action<string>? FolderChanged;
+
+    public TagsService(GroupRulesService? rules = null)
+    {
+        _rules = rules;
+    }
 
     /// <summary>Raised with the folder and the parsed file after every write, so listeners can tell what changed.</summary>
     public event Action<string, TagsFile>? FolderWritten;
@@ -103,12 +111,13 @@ public class TagsService
     }
 
     /// <summary>
-    /// Merges the given tags into every listed file, returning how many were touched.
-    /// Files are grouped by folder so each _tags.json is read and written once.
+    /// Merges the given tags into every listed file, returning how many were touched and
+    /// what the group rules added. Files are grouped by folder so each _tags.json is read
+    /// and written once.
     /// </summary>
-    public int AddTagsToFiles(IEnumerable<string> filePaths, BulkTagsRequest request)
+    public TagsWriteResult AddTagsToFiles(IEnumerable<string> filePaths, BulkTagsRequest request)
     {
-        var updated = 0;
+        var result = new TagsWriteResult();
 
         foreach (var folder in filePaths.GroupBy(p => Path.GetDirectoryName(p) ?? ""))
         {
@@ -121,6 +130,7 @@ public class TagsService
                     var fileName = Path.GetFileName(filePath);
                     if (!tagsFile.Files.TryGetValue(fileName, out var tags))
                         tagsFile.Files[fileName] = tags = TakeRemoved(tagsFile, fileName) ?? new FileTags();
+                    var before = new FileTags { People = new List<string>(tags.People), Place = tags.Place };
 
                     tags.People = Merge(tags.People, request.People);
                     tags.Groups = Merge(tags.Groups, request.Groups);
@@ -130,14 +140,57 @@ public class TagsService
                     if (!string.IsNullOrWhiteSpace(request.Photographer))
                         tags.Photographer = request.Photographer.Trim();
 
-                    updated++;
+                    if (RunRules(before, tags) is { } added) result.RuleGroups[filePath] = added;
+                    result.Updated++;
                 }
 
                 WriteTagsFile(folder.Key, tagsFile);
             }
         }
 
-        return updated;
+        return result;
+    }
+
+    /// <summary>The groups the rules added, or null when the write left them nothing to do.</summary>
+    private List<string>? RunRules(FileTags? before, FileTags after)
+    {
+        var rules = _rules?.Get();
+        if (rules is not { Count: > 0 } || !GroupRulesService.InputsChanged(before, after)) return null;
+        var added = GroupRulesService.Apply(rules, after);
+        return added.Count > 0 ? added : null;
+    }
+
+    /// <summary>
+    /// Runs rules over photos as they are, for rules that are new or photos tagged before
+    /// them. Each folder is read fresh and rewritten only when a group was added in it.
+    /// </summary>
+    public TagsWriteResult ApplyGroupRules(IEnumerable<string> filePaths, IReadOnlyList<GroupRule> rules)
+    {
+        var result = new TagsWriteResult();
+        if (rules.Count == 0) return result;
+
+        foreach (var folder in filePaths.GroupBy(p => Path.GetDirectoryName(p) ?? ""))
+        {
+            lock (_writeGate)
+            {
+                // A file that cannot be read is left alone: rewriting it would drop its tags.
+                if (!TryReadTagsFile(folder.Key, out var tagsFile)) continue;
+                var changed = false;
+                foreach (var filePath in folder)
+                {
+                    // Nothing recorded means nobody tagged, which no rule matches.
+                    if (!tagsFile.Files.TryGetValue(Path.GetFileName(filePath), out var tags)) continue;
+                    var added = GroupRulesService.Apply(rules, tags);
+                    if (added.Count == 0) continue;
+                    result.RuleGroups[filePath] = added;
+                    changed = true;
+                }
+                if (changed) WriteTagsFile(folder.Key, tagsFile);
+            }
+        }
+
+        result.Updated = result.RuleGroups.Count;
+        return result;
     }
 
     /// <summary>Appends what is new, keeping existing order and ignoring case-only repeats.</summary>
@@ -251,17 +304,22 @@ public class TagsService
         }
     }
 
-    public void UpdateFileTags(string filePath, FileTags tags)
+    /// <summary>Replaces one file's tags, and reports any group the rules added to them.</summary>
+    public TagsWriteResult UpdateFileTags(string filePath, FileTags tags)
     {
         var folder = Path.GetDirectoryName(filePath) ?? "";
         var fileName = Path.GetFileName(filePath);
+        var result = new TagsWriteResult { Updated = 1 };
         lock (_writeGate)
         {
             var tagsFile = ReadForWrite(folder);
+            tagsFile.Files.TryGetValue(fileName, out var before);
+            if (RunRules(before, tags) is { } added) result.RuleGroups[filePath] = added;
             tagsFile.Files[fileName] = tags;
             tagsFile.Removed?.Remove(fileName);
             WriteTagsFile(folder, tagsFile);
         }
+        return result;
     }
 
     /// <summary>Keeps a file's tags with it when the file is renamed. The key is the file name.</summary>

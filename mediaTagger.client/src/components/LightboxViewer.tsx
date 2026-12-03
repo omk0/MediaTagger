@@ -23,6 +23,11 @@ import { MediaFile, apiIsLocal, mediaApi, needsViewerRendition, THUMB_SIZE, THUM
 import { remoteHides } from '../remoteUi'
 import { Thumbnail } from './Thumbnail'
 import { useElectron } from '../hooks/useElectron'
+import { usePhoneLayout } from '../hooks/usePhoneLayout'
+
+// A phone's vh counts the space under its address bar, so the viewer measures by
+// what is actually visible where the browser can tell. On a desktop the two are equal.
+const VISIBLE_HEIGHT = '@supports (height: 100dvh)'
 
 // Zoom limits for photo review. MIN_ZOOM is 'fits the screen'.
 const MIN_ZOOM = 1
@@ -59,6 +64,8 @@ interface Props {
 
 // Further than this between press and release is a drag (a pan), not a click.
 const CLICK_SLOP_PX = 5
+// Further than this sideways, a finger on an unzoomed photo is a swipe to the next one.
+const SWIPE_PX = 50
 
 /** Where an <img> with object-fit: contain actually draws, inside its own box. */
 function pictureRect(img: HTMLImageElement) {
@@ -88,6 +95,7 @@ export function LightboxViewer({
   const copyPhotoRef = useRef(copyPhotoToClipboard)
   copyPhotoRef.current = copyPhotoToClipboard
   const [copyNote, setCopyNote] = useState<string | null>(null)
+  const phone = usePhoneLayout()
   // Set when the <video> element gives up on the file's codec.
   const [videoError, setVideoError] = useState(false)
   const [view, setView] = useState({ zoom: MIN_ZOOM, x: 0, y: 0 })
@@ -104,6 +112,7 @@ export function LightboxViewer({
   const panStart = useRef<{ x: number; y: number; ox: number; oy: number } | null>(null)
   // Where the last press went down, to tell a click from the end of a pan.
   const pressedAt = useRef<{ x: number; y: number } | null>(null)
+  const swipeStart = useRef<{ x: number; y: number } | null>(null)
   const currentIndex = file ? files.findIndex(f => f.filePath === file.filePath) : -1
 
   // Keeps the picture from being dragged off the stage entirely: the further it is
@@ -254,6 +263,9 @@ export function LightboxViewer({
 
   if (!file) return null
 
+  // Neighbours shown each side in the filmstrip; a phone fits five tiles across.
+  const filmstripReach = phone ? 2 : 5
+
   return (
     <Backdrop
       open={!!file}
@@ -267,13 +279,15 @@ export function LightboxViewer({
           onPointerDownCapture={e => { pressedAt.current = { x: e.clientX, y: e.clientY } }}
           sx={{
             position: 'relative', display: 'flex', flexDirection: 'column',
-            alignItems: 'center', width: '100vw', height: '100vh', bgcolor: '#000'
+            alignItems: 'center', width: '100vw', height: '100vh', bgcolor: '#000',
+            [VISIBLE_HEIGHT]: { height: '100dvh' }
           }}
         >
           {/* Top bar */}
           <Box sx={{
             position: 'absolute', top: 0, left: 0, right: 0, zIndex: 10,
             display: 'flex', alignItems: 'center', gap: 1, p: 1.5,
+            flexWrap: phone ? 'wrap' : undefined,
             background: 'linear-gradient(rgba(0,0,0,0.75), transparent)'
           }}>
             <Typography variant="body2" color="white" sx={{ flex: 1 }} noWrap>
@@ -288,27 +302,33 @@ export function LightboxViewer({
               </Typography>
             </Typography>
 
-            {/* Tags chips */}
-            {file.tags.people.slice(0, 2).map(p => (
-              <Chip key={p} label={p} size="small"
-                sx={{ height: 20, fontSize: '0.65rem', bgcolor: 'rgba(255,255,255,0.15)', color: 'white' }} />
-            ))}
-            {file.tags.photographer && (
-              <Tooltip title="Фотограф">
+            {/* Tags chips. On a phone the buttons leave them no room, so they wrap
+                onto a line of their own under the bar; elsewhere the box is not there
+                for layout at all. */}
+            <Box sx={phone
+              ? { order: 1, flexBasis: '100%', display: 'flex', flexWrap: 'wrap', gap: 0.5, '&:empty': { display: 'none' } }
+              : { display: 'contents' }}>
+              {file.tags.people.slice(0, 2).map(p => (
+                <Chip key={p} label={p} size="small"
+                  sx={{ height: 20, fontSize: '0.65rem', bgcolor: 'rgba(255,255,255,0.15)', color: 'white' }} />
+              ))}
+              {file.tags.photographer && (
+                <Tooltip title="Фотограф">
+                  <Chip
+                    icon={<PhotoCameraIcon sx={{ fontSize: '12px !important', color: 'white !important' }} />}
+                    label={file.tags.photographer} size="small"
+                    sx={{ height: 20, fontSize: '0.65rem', bgcolor: 'rgba(255,255,255,0.1)', color: 'white' }}
+                  />
+                </Tooltip>
+              )}
+              {file.tags.place && (
                 <Chip
-                  icon={<PhotoCameraIcon sx={{ fontSize: '12px !important', color: 'white !important' }} />}
-                  label={file.tags.photographer} size="small"
+                  icon={<LocationOnIcon sx={{ fontSize: '12px !important', color: 'white !important' }} />}
+                  label={file.tags.place} size="small"
                   sx={{ height: 20, fontSize: '0.65rem', bgcolor: 'rgba(255,255,255,0.1)', color: 'white' }}
                 />
-              </Tooltip>
-            )}
-            {file.tags.place && (
-              <Chip
-                icon={<LocationOnIcon sx={{ fontSize: '12px !important', color: 'white !important' }} />}
-                label={file.tags.place} size="small"
-                sx={{ height: 20, fontSize: '0.65rem', bgcolor: 'rgba(255,255,255,0.1)', color: 'white' }}
-              />
-            )}
+              )}
+            </Box>
 
             {/* Zoom — photos only */}
             {file.type === 'image' && (
@@ -334,14 +354,17 @@ export function LightboxViewer({
                     </IconButton>
                   </span>
                 </Tooltip>
-                <Tooltip title="Вмістити у вікно (0)">
-                  <span>
-                    <IconButton size="small" onClick={resetZoom}
-                      disabled={view.zoom <= MIN_ZOOM} sx={{ color: 'white' }}>
-                      <ZoomOutMapIcon fontSize="small" />
-                    </IconButton>
-                  </span>
-                </Tooltip>
+                {/* Room is short on a phone, and zooming out or a double tap gets there too */}
+                {!phone && (
+                  <Tooltip title="Вмістити у вікно (0)">
+                    <span>
+                      <IconButton size="small" onClick={resetZoom}
+                        disabled={view.zoom <= MIN_ZOOM} sx={{ color: 'white' }}>
+                        <ZoomOutMapIcon fontSize="small" />
+                      </IconButton>
+                    </span>
+                  </Tooltip>
+                )}
               </>
             )}
 
@@ -355,8 +378,8 @@ export function LightboxViewer({
               </Tooltip>
             )}
 
-            {/* Show in folder on disk */}
-            {canReveal && (
+            {/* Show in folder on disk — only the desktop app can reach the PC's explorer */}
+            {isElectron && canReveal && (
               <Tooltip title="Показати у провіднику (диск)">
                 <IconButton size="small" onClick={() => revealInExplorer?.(file.filePath)}
                   sx={{ color: 'white' }}>
@@ -430,7 +453,11 @@ export function LightboxViewer({
                 ref={stageRef}
                 onDoubleClick={() => (view.zoom > MIN_ZOOM ? resetZoom() : zoomBy(DOUBLE_CLICK_ZOOM))}
                 onPointerDown={e => {
-                  if (view.zoom <= MIN_ZOOM) return
+                  if (view.zoom <= MIN_ZOOM) {
+                    // Nothing to pan, so a finger dragged sideways steps through the photos.
+                    if (e.pointerType === 'touch') swipeStart.current = { x: e.clientX, y: e.clientY }
+                    return
+                  }
                   // Capture keeps the drag alive past the edge of the stage, but a
                   // refusal must not cost us the pan itself.
                   try { e.currentTarget.setPointerCapture(e.pointerId) } catch { /* ignore */ }
@@ -450,12 +477,21 @@ export function LightboxViewer({
                   }))
                 }}
                 onPointerUp={e => {
+                  const swipe = swipeStart.current
+                  swipeStart.current = null
+                  if (swipe) {
+                    const dx = e.clientX - swipe.x
+                    if (Math.abs(dx) > SWIPE_PX && Math.abs(dx) > 2 * Math.abs(e.clientY - swipe.y)) {
+                      if (dx < 0) goNext()
+                      else goPrev()
+                    }
+                  }
                   try { e.currentTarget.releasePointerCapture(e.pointerId) } catch { /* ignore */ }
                   panStart.current = null
                   setPanning(false)
                 }}
                 sx={{
-                  width: '90vw', height: '85vh',
+                  width: '90vw', height: '85vh', [VISIBLE_HEIGHT]: { height: '85dvh' },
                   display: 'flex', alignItems: 'center', justifyContent: 'center',
                   overflow: 'hidden', touchAction: 'none', position: 'relative',
                   cursor: view.zoom > MIN_ZOOM ? (panning ? 'grabbing' : 'grab') : 'zoom-in'
@@ -526,7 +562,7 @@ export function LightboxViewer({
                 src={mediaApi.getStreamUrl(file.filePath)}
                 controls autoPlay
                 onError={() => setVideoError(true)}
-                sx={{ maxWidth: '90vw', maxHeight: '85vh', outline: 'none' }}
+                sx={{ maxWidth: '90vw', maxHeight: '85vh', [VISIBLE_HEIGHT]: { maxHeight: '85dvh' }, outline: 'none' }}
               />
             )}
           </Box>
@@ -534,7 +570,7 @@ export function LightboxViewer({
           {/* Prev / Next */}
           {currentIndex > 0 && (
             <IconButton onClick={goPrev} sx={{
-              position: 'absolute', left: 16, top: '50%', transform: 'translateY(-50%)',
+              position: 'absolute', left: phone ? 4 : 16, top: '50%', transform: 'translateY(-50%)',
               bgcolor: 'rgba(0,0,0,0.5)', color: 'white',
               '&:hover': { bgcolor: 'rgba(0,0,0,0.85)' }
             }}>
@@ -543,7 +579,7 @@ export function LightboxViewer({
           )}
           {currentIndex < files.length - 1 && (
             <IconButton onClick={goNext} sx={{
-              position: 'absolute', right: 16, top: '50%', transform: 'translateY(-50%)',
+              position: 'absolute', right: phone ? 4 : 16, top: '50%', transform: 'translateY(-50%)',
               bgcolor: 'rgba(0,0,0,0.5)', color: 'white',
               '&:hover': { bgcolor: 'rgba(0,0,0,0.85)' }
             }}>
@@ -564,7 +600,7 @@ export function LightboxViewer({
                 display: 'flex', gap: 0.5, overflowX: 'auto', px: 2,
                 maxWidth: '100vw', scrollbarWidth: 'none'
               }}>
-                {files.slice(Math.max(0, currentIndex - 5), currentIndex + 6).map(f => (
+                {files.slice(Math.max(0, currentIndex - filmstripReach), currentIndex + filmstripReach + 1).map(f => (
                   <Box
                     key={f.filePath}
                     onClick={() => onNavigate(f)}

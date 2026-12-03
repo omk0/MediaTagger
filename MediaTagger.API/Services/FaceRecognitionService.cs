@@ -394,16 +394,64 @@ public class FaceRecognitionService
     public async Task<List<LearnedPerson>> GetPeopleAsync(IReadOnlyList<string> roots) =>
         (await GetModelAsync(roots)).Learned;
 
-    private static FaceSuggestion Reference(Entry entry, StoredFace face) => new()
+    /// <summary>
+    /// Every face the user said is not someone, grouped by that someone. Each carries how
+    /// much it looks like them now, most alike first: those are the likeliest slips.
+    /// </summary>
+    public async Task<List<PersonSuggestions>> GetRejectionsAsync(IReadOnlyList<string> roots)
+    {
+        var rejected = _store.Rejections()
+            .GroupBy(r => r.FaceId)
+            .ToDictionary(g => g.Key, g => g.Select(r => r.Person).ToList());
+        if (rejected.Count == 0) return new();
+
+        var model = await GetModelAsync(roots);
+        var items = new List<FaceSuggestion>();
+        foreach (var file in _fs.Across(roots))
+        {
+            var faces = _store.TryGet(file.FilePath, file.Size, FaceIndexer.MtimeOf(file));
+            if (faces == null) continue;
+            foreach (var face in faces.Faces)
+            {
+                if (!rejected.TryGetValue(face.Id, out var people)) continue;
+                foreach (var person in people)
+                {
+                    // Stored in lower case; the tags have the spelling to show.
+                    var name = model.Names.TryGetValue(person, out var known) ? known : person;
+                    var item = Reference(file, faces.Width, faces.Height, face);
+                    item.Person = name;
+                    item.Score = model.Exemplars.TryGetValue(name, out var exemplars)
+                        ? Math.Max(0, TopKMean(face.Embedding, exemplars))
+                        : 0;
+                    items.Add(item);
+                }
+            }
+        }
+
+        return items
+            .GroupBy(i => i.Person, StringComparer.OrdinalIgnoreCase)
+            .Select(g => new PersonSuggestions
+            {
+                Person = g.Key,
+                Total = g.Count(),
+                Items = g.OrderByDescending(i => i.Score).ToList()
+            })
+            .ToList();
+    }
+
+    private static FaceSuggestion Reference(Entry entry, StoredFace face) =>
+        Reference(entry.File, entry.Width, entry.Height, face);
+
+    private static FaceSuggestion Reference(MediaFile file, int width, int height, StoredFace face) => new()
     {
         FaceId = face.Id,
-        FilePath = entry.File.FilePath,
-        FileName = entry.File.FileName,
-        Type = entry.File.Type,
+        FilePath = file.FilePath,
+        FileName = file.FileName,
+        Type = file.Type,
         X = face.X, Y = face.Y, W = face.W, H = face.H,
         Time = face.Time,
-        Width = entry.Width,
-        Height = entry.Height
+        Width = width,
+        Height = height
     };
 
     /// <summary>
@@ -678,7 +726,8 @@ public class FaceRecognitionService
         return sum / used;
     }
 
-    private static bool IsUsable(StoredFace face) => face.Score >= MinDetectionScore;
+    /// <summary>Clear enough to learn from and to suggest; a file with none of these has nobody on it as far as faces go.</summary>
+    public static bool IsUsable(StoredFace face) => face.Score >= MinDetectionScore;
 
     private static float Similarity(float[] a, float[] b) => TensorPrimitives.Dot<float>(a, b);
 }

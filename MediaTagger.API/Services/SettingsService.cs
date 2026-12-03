@@ -68,6 +68,9 @@ public class SettingsService
         return next;
     }
 
+    /// <summary>Where the settings file lives; other user files sit beside it.</summary>
+    public string Folder => Path.GetDirectoryName(Path.GetFullPath(_path)) ?? ".";
+
     public void Save(AppSettings settings)
     {
         AppSettings before;

@@ -9,6 +9,7 @@ import 'leaflet/dist/leaflet.css'
 import MyLocationIcon from '@mui/icons-material/MyLocation'
 import { Coordinates } from '../api/client'
 import { MapAutoResize } from './MapAutoResize'
+import { usePhoneLayout } from '../hooks/usePhoneLayout'
 
 // Somewhere sensible to start when a photo carries no hint at all.
 const FALLBACK_CENTER: [number, number] = [48.5, 31.5]
@@ -34,6 +35,8 @@ interface Props {
 
 export function CoordinatePicker({ open, initial, fileName, onClose, onConfirm }: Props) {
   const [point, setPoint] = useState<Coordinates | null>(initial ?? null)
+  // On a phone the map takes the whole screen; a pin is hard to place on a small one.
+  const phone = usePhoneLayout()
 
   // Reopening for another photo must not keep the previous pin.
   useEffect(() => {
@@ -45,7 +48,7 @@ export function CoordinatePicker({ open, initial, fileName, onClose, onConfirm }
     : FALLBACK_CENTER
 
   return (
-    <Dialog open={open} onClose={onClose} maxWidth="md" fullWidth>
+    <Dialog open={open} onClose={onClose} maxWidth="md" fullWidth fullScreen={phone}>
       <DialogTitle sx={{ pb: 1 }}>
         Вкажіть місце на мапі
         {fileName && (
@@ -55,8 +58,8 @@ export function CoordinatePicker({ open, initial, fileName, onClose, onConfirm }
         )}
       </DialogTitle>
 
-      <DialogContent sx={{ p: 0, position: 'relative' }}>
-        <Box sx={{ height: '60vh', minHeight: 320 }}>
+      <DialogContent sx={{ p: 0, position: 'relative', display: phone ? 'flex' : undefined, flexDirection: 'column' }}>
+        <Box sx={phone ? { flex: 1, minHeight: 320 } : { height: '60vh', minHeight: 320 }}>
           {/* Remounting per photo keeps Leaflet's starting view in step with the pin */}
           {open && (
             <MapContainer
@@ -89,7 +92,7 @@ export function CoordinatePicker({ open, initial, fileName, onClose, onConfirm }
         </Box>
       </DialogContent>
 
-      <DialogActions sx={{ px: 2, py: 1.5, gap: 1 }}>
+      <DialogActions sx={{ px: 2, py: 1.5, gap: 1, flexWrap: phone ? 'wrap' : undefined }}>
         <Chip
           icon={<MyLocationIcon sx={{ fontSize: '16px !important' }} />}
           size="small"
@@ -97,7 +100,8 @@ export function CoordinatePicker({ open, initial, fileName, onClose, onConfirm }
           label={point
             ? `${point.lat.toFixed(6)}, ${point.lng.toFixed(6)}`
             : 'Клікніть по мапі, щоб поставити точку'}
-          sx={{ mr: 'auto' }}
+          // Too long to share a phone's width with the buttons, so it takes a line of its own.
+          sx={{ mr: 'auto', flexBasis: phone ? '100%' : undefined }}
         />
         <Button onClick={onClose}>Скасувати</Button>
         <Button

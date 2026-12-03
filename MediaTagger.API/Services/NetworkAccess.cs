@@ -1,3 +1,6 @@
+using System.Net;
+using System.Net.NetworkInformation;
+using System.Net.Sockets;
 using System.Security.Cryptography;
 using System.Security.Cryptography.X509Certificates;
 
@@ -9,7 +12,7 @@ namespace MediaTagger.API.Services;
 /// </summary>
 public static class NetworkAccess
 {
-    public static NetworkGate Prepare(string contentRoot, string? listenUrl, string? cacheRoot, string? accessKey)
+    public static NetworkGate Prepare(string contentRoot, string? listenUrl, string? cacheRoot, string? accessKey, bool servesPage = false)
     {
         if (string.IsNullOrWhiteSpace(listenUrl))
             listenUrl = "http://localhost:5001";
@@ -23,8 +26,12 @@ public static class NetworkAccess
         var key = LoadOrCreateKey(root, accessKey);
         var cert = EnsureCertificate(root);
         var listen = $"{Uri.UriSchemeHttps}://{FormatHost(uri)}:{uri.Port}";
-        Console.WriteLine("MediaTagger is listening on the network.");
-        Console.WriteLine($"  On the PC, set MEDIATAGGER_API_URL={listen.Replace("0.0.0.0", "<nas-ip>", StringComparison.Ordinal).Replace("[::]", "<nas-ip>", StringComparison.Ordinal)}");
+        var hosts = IsWildcardHost(uri.Host) ? LanAddresses().ToList() : new List<string> { FormatHost(uri) };
+        if (hosts.Count == 0) hosts.Add("<this-machine-ip>");
+        Console.WriteLine($"MediaTagger is listening on the network: {string.Join(", ", hosts.Select(h => $"{Uri.UriSchemeHttps}://{h}:{uri.Port}"))}");
+        if (servesPage)
+            Console.WriteLine("  On a phone or tablet, open it in the browser and accept the certificate warning.");
+        Console.WriteLine("  On another PC, set MEDIATAGGER_API_URL to it.");
         Console.WriteLine($"  Access key: {key}");
         Console.WriteLine($"  A copy of the key is in {Path.Combine(root, "access-key.txt")}");
         return new NetworkGate(listen, key, cert);
@@ -57,7 +64,28 @@ public static class NetworkAccess
             || host.Equals("::1", StringComparison.OrdinalIgnoreCase);
     }
 
-    /// <summary>Configured key wins. Otherwise the file, or a new one written beside the cache.</summary>
+    private static bool IsWildcardHost(string host)
+    {
+        host = host.Trim().Trim('[', ']');
+        return host == "0.0.0.0" || host == "::" || host == "*" || host == "+";
+    }
+
+    /// <summary>This machine's IPv4 addresses that other devices on the LAN can reach.</summary>
+    public static IEnumerable<string> LanAddresses()
+    {
+        // An adapter without a gateway is a virtual switch (Hyper-V, VirtualBox), not the LAN.
+        return NetworkInterface.GetAllNetworkInterfaces()
+            .Where(ni => ni.OperationalStatus == OperationalStatus.Up
+                && ni.NetworkInterfaceType != NetworkInterfaceType.Loopback)
+            .Select(ni => ni.GetIPProperties())
+            .Where(ip => ip.GatewayAddresses.Any(g => !g.Address.Equals(IPAddress.Any)))
+            .SelectMany(ip => ip.UnicastAddresses)
+            .Where(a => a.Address.AddressFamily == AddressFamily.InterNetwork)
+            .Select(a => a.Address.ToString())
+            .Distinct();
+    }
+
+    /// <summary>Configured key wins. Otherwise the file, or a new one written into the cache folder.</summary>
     public static string LoadOrCreateKey(string directory, string? configured)
     {
         if (!string.IsNullOrWhiteSpace(configured))

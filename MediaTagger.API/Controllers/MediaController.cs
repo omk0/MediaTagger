@@ -41,17 +41,17 @@ public class MediaController : ControllerBase
         return Ok(_fs.GetFolderTree(rootPath));
     }
 
+    /// <summary>Saves one file's tags. Groups the rules added on top come back, for the panel to show.</summary>
     [HttpPut("tags")]
-    public ActionResult UpdateTags([FromBody] UpdateTagsRequest request)
+    public ActionResult<TagsWriteResult> UpdateTags([FromBody] UpdateTagsRequest request)
     {
         if (!System.IO.File.Exists(request.FilePath)) return BadRequest("File not found");
-        _tags.UpdateFileTags(request.FilePath, request.Tags);
-        return Ok();
+        return Ok(_tags.UpdateFileTags(request.FilePath, request.Tags));
     }
 
     /// <summary>Adds tags to a whole selection without disturbing their other fields.</summary>
     [HttpPut("tags/bulk")]
-    public ActionResult<int> BulkAddTags([FromBody] BulkTagsRequest request)
+    public ActionResult<TagsWriteResult> BulkAddTags([FromBody] BulkTagsRequest request)
     {
         var existing = request.FilePaths.Where(System.IO.File.Exists).ToList();
         if (existing.Count == 0) return BadRequest("None of the files exist");

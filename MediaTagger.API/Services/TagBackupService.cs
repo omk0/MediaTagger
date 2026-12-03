@@ -10,6 +10,7 @@ namespace MediaTagger.API.Services;
 /// </summary>
 public class TagBackupService : BackgroundService
 {
+    // Earlier versions kept it beside the solution, where the cache folder now moves it from.
     private const string FolderName = "backups";
     private const int KeepCopies = 14;
     // The app is usually opened to work, not to wait: the first copy can come a little later.
@@ -67,7 +68,7 @@ public class TagBackupService : BackgroundService
 
     private List<FileInfo> Existing()
     {
-        var dir = _locator.GetDirectory(FolderName);
+        var dir = _locator.GetDirectory(FolderName, FolderName);
         return new DirectoryInfo(dir).EnumerateFiles("tags-*.zip")
             .OrderByDescending(f => f.LastWriteTimeUtc).ToList();
     }
@@ -77,7 +78,7 @@ public class TagBackupService : BackgroundService
         var roots = FileSystemService.Collapse(_settings.Get().LibraryFolders);
         if (roots.Length == 0) return null;
 
-        var dir = _locator.GetDirectory(FolderName);
+        var dir = _locator.GetDirectory(FolderName, FolderName);
         var name = $"tags-{DateTime.Now:yyyyMMdd-HHmmss}.zip";
         var finalPath = Path.Combine(dir, name);
         var tempPath = finalPath + ".tmp";

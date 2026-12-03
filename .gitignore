@@ -761,10 +761,10 @@ tmbootpicker.efi # MediaTagger paths the templates above do not cover.
 # build/ directory: VisualStudio.gitignore re-includes NuGet packages/build.
 mediaTagger.client/build/
 
-# Thumbnail cache written by the API next to the solution
+# Thumbnails, databases, the network key and certificate all live in .cache/ now
+# (ignored above). Earlier versions left these beside the solution; the API moves
+# them in on its next start.
 .thumbnails/
-
-# Generated when the API listens on the network (not on localhost)
 access-key.txt
 api-cert.pfx
 

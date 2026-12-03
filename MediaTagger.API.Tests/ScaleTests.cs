@@ -266,7 +266,7 @@ public class ThumbnailCacheTests : IDisposable
         var locator = new CacheLocator(new TestHost(_root), config, NullLogger<CacheLocator>.Instance);
         _thumbnails = new ThumbnailService(NullLogger<ThumbnailService>.Instance, locator, config,
             new SettingsService(config, NullLogger<SettingsService>.Instance));
-        _cache = Path.Combine(_root, "cache", ".thumbnails");
+        _cache = Path.Combine(_root, "cache", "thumbnails");
     }
 
     public void Dispose()
