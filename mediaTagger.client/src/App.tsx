@@ -2,7 +2,7 @@ import React, { useState, useEffect, useCallback, useMemo } from 'react'
 import {
   Box, CssBaseline, ThemeProvider, createTheme, LinearProgress,
   Typography, Tabs, Tab, Divider, Button, TextField,
-  Menu, MenuItem, Tooltip, IconButton, Chip, Drawer, Snackbar, useMediaQuery
+  Menu, MenuItem, Tooltip, IconButton, Chip, Drawer, Snackbar, Portal, useMediaQuery
 } from '@mui/material'
 import MenuIcon from '@mui/icons-material/Menu'
 import FolderIcon from '@mui/icons-material/Folder'
@@ -44,6 +44,13 @@ import { describeApiError } from './utils/apiErrors'
 import { sortFiles, groupFiles, SortField, SortDir, GroupField } from './utils/mediaOrder'
 import { useElectron } from './hooks/useElectron'
 
+/**
+ * Where dialogs, menus and tooltips are attached. A fullscreen photo shows only its
+ * own element, so anything put on <body> then would sit unseen behind it — the
+ * delete, rename and move dialogs the viewer opens included.
+ */
+const overlayContainer = () => (document.fullscreenElement as HTMLElement | null) ?? document.body
+
 const darkTheme = createTheme({
   palette: {
     mode: 'dark',
@@ -51,7 +58,12 @@ const darkTheme = createTheme({
     background: { default: '#0f0f0f', paper: '#1a1a1a' }
   },
   shape: { borderRadius: 8 },
-  typography: { fontFamily: '"Inter", "Roboto", sans-serif' }
+  typography: { fontFamily: '"Inter", "Roboto", sans-serif' },
+  components: {
+    MuiModal: { defaultProps: { container: overlayContainer } },
+    MuiPopover: { defaultProps: { container: overlayContainer } },
+    MuiPopper: { defaultProps: { container: overlayContainer } }
+  }
 })
 
 // The tabs along the top, in order. A phone has room for the icons only.
@@ -965,9 +977,15 @@ export default function App() {
         paused={!!deleteRequest || !!renameTarget || !!moveTarget || !!sortFolder}
       />
 
-      {/* Above the viewer, where a heart may have been clicked */}
-      <Snackbar open={!!favoriteError} autoHideDuration={4000} onClose={() => setFavoriteError('')}
-        message={favoriteError} sx={{ zIndex: 1400 }} />
+      {/* Above the viewer, where a heart may have been clicked. A snackbar has no portal
+          of its own, and this one is mounted only while it shows, so it goes inside the
+          viewer whenever the viewer has the whole screen. */}
+      {favoriteError && (
+        <Portal container={overlayContainer}>
+          <Snackbar open autoHideDuration={4000} onClose={() => setFavoriteError('')}
+            message={favoriteError} sx={{ zIndex: 1400 }} />
+        </Portal>
+      )}
 
       <DeleteFilesDialog files={deleteRequest} onCancel={() => setDeleteRequest(null)} onDeleted={handleDeleted} />
 
