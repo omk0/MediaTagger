@@ -813,10 +813,12 @@ export default function App() {
           )}
 
           <Box sx={{ flex: 1, overflow: 'hidden', display: 'flex' }}>
-            {/* On a phone the tags panel covers the gallery instead, which keeps its
+            {/* On a desktop screen the tags panel is a column beside the content, so it
+                takes its own room. Narrower, it slides in over the content: beside the
+                gallery on a tablet, covering it on a phone, which keeps the gallery's
                 place in the scroll for when the panel closes. */}
-            <Box sx={{ flex: 1, overflow: 'auto', transition: 'margin-right 0.2s',
-              mr: selection.length > 0 && !phone ? '340px' : 0 }}>
+            <Box sx={{ flex: 1, minWidth: 0, overflow: 'auto', transition: 'margin-right 0.2s',
+              mr: selection.length > 0 && compact && !phone ? '340px' : 0 }}>
 
               {/* Gallery — always mounted, hidden when not active. It fills the pane
                   and scrolls inside itself, which is what lets it draw only the
@@ -884,6 +886,9 @@ export default function App() {
 
             <TagsSidePanel
               selection={selection}
+              docked={!compact}
+              // The gallery keeps it open with nothing selected; the other tabs only for a selection.
+              open={selection.length > 0 || (!compact && tab === 0)}
               onClose={() => setSelectedPaths([])}
               onSaved={handleTagsSaved}
               onAutoSaved={handleTagsAutoSaved}

@@ -12,6 +12,7 @@ import MapIcon from '@mui/icons-material/Map'
 import ContentCopyIcon from '@mui/icons-material/ContentCopy'
 import ContentPasteIcon from '@mui/icons-material/ContentPaste'
 import DeleteIcon from '@mui/icons-material/DeleteOutline'
+import InfoOutlinedIcon from '@mui/icons-material/InfoOutlined'
 import { MediaFile, FileTags, Coordinates, BulkTagsRequest, apiIsLocal, mediaApi, THUMB_SIZE, THUMB_SIZE_SMALL } from '../api/client'
 import { remoteHides } from '../remoteUi'
 import { CoordinatePicker } from './CoordinatePicker'
@@ -30,9 +31,18 @@ const TEXT_AUTOSAVE_DELAY_MS = 1500
 // How many thumbnails the bulk header shows before collapsing into a count.
 const BULK_PREVIEW_COUNT = 5
 
+const PANEL_WIDTH = 340
+
 interface Props {
   /** One file opens the full editor; several switch to adding tags in bulk. */
   selection: MediaFile[]
+  /**
+   * A column of the layout beside the content, as on a desktop screen, rather than a
+   * drawer that slides in over it. Nothing is drawn while it is docked but not open.
+   */
+  docked?: boolean
+  /** Shown even with nothing selected; the drawer opens only for a selection. */
+  open?: boolean
   onClose: () => void
   /**
    * Fired after a bulk add, with what was added, so the grid can apply the same change.
@@ -128,8 +138,40 @@ function PeopleField({ value, options, onChange, copied, onCopy }: {
   )
 }
 
+/** Where the panel's content sits: a column of the layout, or a drawer over the content. */
+function PanelFrame({ docked, open, phone, onClose, children }: {
+  docked: boolean
+  open: boolean
+  phone: boolean
+  onClose: () => void
+  children: React.ReactNode
+}) {
+  const frame = {
+    bgcolor: 'background.paper',
+    borderLeft: '1px solid',
+    borderColor: 'divider',
+    display: 'flex',
+    flexDirection: 'column'
+  } as const
+  if (docked) {
+    if (!open) return null
+    return (
+      <Box sx={{ ...frame, width: PANEL_WIDTH, flexShrink: 0, overflowY: 'auto' }}>
+        {children}
+      </Box>
+    )
+  }
+  return (
+    <Drawer anchor="right" open={open} onClose={onClose} variant="persistent"
+      sx={{ '& .MuiDrawer-paper': { ...frame, width: phone ? '100%' : PANEL_WIDTH } }}>
+      {children}
+    </Drawer>
+  )
+}
+
 export function TagsSidePanel({
-  selection, onClose, onSaved, onAutoSaved, allTags, roots, defaultPhotographer, onDelete, onView
+  selection, docked = false, open = selection.length > 0, onClose, onSaved, onAutoSaved, allTags, roots,
+  defaultPhotographer, onDelete, onView
 }: Props) {
   const file = selection.length === 1 ? selection[0] : null
   const bulk = selection.length > 1
@@ -341,22 +383,22 @@ export function TagsSidePanel({
 
   return (
     <>
-    <Drawer
-      anchor="right"
-      open={selection.length > 0}
-      onClose={onClose}
-      variant="persistent"
-      sx={{
-        '& .MuiDrawer-paper': {
-          width: phone ? '100%' : 340,
-          bgcolor: 'background.paper',
-          borderLeft: '1px solid',
-          borderColor: 'divider',
-          display: 'flex',
-          flexDirection: 'column'
-        }
-      }}
-    >
+    <PanelFrame docked={docked} open={open} phone={phone} onClose={onClose}>
+      {!file && !bulk && (
+        <Box sx={{
+          flex: 1, display: 'flex', flexDirection: 'column', alignItems: 'center', justifyContent: 'center',
+          gap: 1, p: 3, textAlign: 'center'
+        }}>
+          <InfoOutlinedIcon sx={{ fontSize: 40, color: 'text.disabled' }} />
+          <Typography variant="body2" color="text.secondary">
+            Виберіть фото чи відео, щоб побачити його дані й теги
+          </Typography>
+          <Typography variant="caption" color="text.disabled">
+            Ctrl або Shift — кілька файлів, щоб додати теги всім одразу
+          </Typography>
+        </Box>
+      )}
+
       {bulk && (
         <>
           <Box sx={{ p: 2, display: 'flex', alignItems: 'center', gap: 1 }}>
@@ -702,7 +744,7 @@ export function TagsSidePanel({
           </Box>
         </>
       )}
-    </Drawer>
+    </PanelFrame>
 
       {file && (
         <CoordinatePicker
