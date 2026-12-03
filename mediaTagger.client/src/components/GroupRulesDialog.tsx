@@ -6,8 +6,12 @@ import {
 } from '@mui/material'
 import AddIcon from '@mui/icons-material/Add'
 import DeleteIcon from '@mui/icons-material/DeleteOutline'
-import { AllTagsResponse, GroupRule, GroupRuleCount, GroupRuleMatch, groupRulesApi } from '../api/client'
+import {
+  AllTagsResponse, GroupRule, GroupRuleCount, GroupRuleMatch, groupRulesApi, FEATURES, FEATURE_UNSUPPORTED
+} from '../api/client'
+import { isFeatureUnsupported } from '../features'
 import { usePhoneLayout } from '../hooks/usePhoneLayout'
+import { useFeature } from '../useFeature'
 
 // Edits save themselves once they pause; the counts follow a little sooner.
 const SAVE_DELAY_MS = 600
@@ -162,6 +166,9 @@ export function GroupRulesDialog({ open, roots, allTags, onApplied, onClose }: P
   // Rule cards are a form each; on a phone they get the whole screen.
   const phone = usePhoneLayout()
   const [loadError, setLoadError] = useState(false)
+  // An API from before group rules has none to show, and says so instead of failing.
+  const offered = useFeature(FEATURES.groupRules)
+  const [unsupported, setUnsupported] = useState(false)
   const [counts, setCounts] = useState<Map<string, GroupRuleCount>>(new Map())
   const [countsVersion, setCountsVersion] = useState(0)
   const [saveState, setSaveState] = useState<SaveState>('idle')
@@ -178,13 +185,17 @@ export function GroupRulesDialog({ open, roots, allTags, onApplied, onClose }: P
 
   useEffect(() => {
     if (!open) return
-    setRules(null); setLoadError(false); setNote(null); setSaveState('idle'); setCounts(new Map())
+    setRules(null); setLoadError(false); setUnsupported(false); setNote(null); setSaveState('idle'); setCounts(new Map())
     latest.current = null
     dirty.current = false
+    if (offered !== true) return
     groupRulesApi.get()
       .then(res => { latest.current = res.data; setRules(res.data) })
-      .catch(() => setLoadError(true))
-  }, [open])
+      .catch(error => {
+        if (isFeatureUnsupported(error)) setUnsupported(true)
+        else setLoadError(true)
+      })
+  }, [open, offered])
 
   useEffect(() => {
     if (!open || !rules || !roots.length) return
@@ -269,7 +280,9 @@ export function GroupRulesDialog({ open, roots, allTags, onApplied, onClose }: P
           Фото, позначені раніше, отримають групу кнопкою «Додати».
         </Typography>
 
-        {loadError ? (
+        {offered === false || unsupported ? (
+          <Typography color="text.secondary" variant="body2">{FEATURE_UNSUPPORTED}</Typography>
+        ) : loadError ? (
           <Typography color="error.main" variant="body2">Не вдалося завантажити правила</Typography>
         ) : !rules ? (
           <Box sx={{ display: 'flex', justifyContent: 'center', py: 3 }}><CircularProgress size={24} /></Box>

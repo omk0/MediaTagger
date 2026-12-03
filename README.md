@@ -212,15 +212,15 @@ npm run build
 | GET | `/api/media/all-tags?rootPath=...` | Всі унікальні теги |
 | GET | `/api/media/map-files?rootPath=...` | Файли з координатами |
 | GET | `/api/media/thumbnail?filePath=...` | Мініатюра файлу |
-| POST | `/api/faces/scan?rootPath=...&kind=New\|All\|Deep` | Запустити пошук облич у фоні: нові файли, усе заново або глибокий пошук там, де облич немає |
-| GET | `/api/faces/plan?rootPath=...` | Скільки файлів переглянуть «усе заново» і глибокий пошук |
+| POST | `/api/faces/scan?rootPath=...&kind=New\|All\|Deep` | Запустити пошук облич у фоні: нові файли, усе заново або глибокий пошук там, де облич немає. `kind=All` і `Deep` — можливість `face-rescan`: старіший API приймає будь-який `kind` і шукає лише нові файли |
+| GET | `/api/faces/plan?rootPath=...` | Скільки файлів переглянуть «усе заново» і глибокий пошук. Потрібна можливість `face-rescan` |
 | GET | `/api/faces/status` | Прогрес пошуку облич |
 | GET | `/api/faces/device` | На чому працює пошук облич: потоки, відеокарта |
 | GET | `/api/faces/suggestions?rootPath=...` | Підказки: хто ще де є |
 | GET | `/api/faces/file?rootPath=...&filePath=...` | Обличчя на одному фото |
 | POST | `/api/faces/accept` / `/api/faces/reject` | Підтвердити / відхилити підказки |
-| GET | `/api/faces/rejections?rootPath=...` | Відхилені обличчя по людях, зі схожістю на людину зараз |
-| POST | `/api/faces/unreject` | Зняти відмову: обличчя знову можна підказувати як цю людину |
+| GET | `/api/faces/rejections?rootPath=...` | Відхилені обличчя по людях, зі схожістю на людину зараз. Потрібна можливість `face-rejections` |
+| POST | `/api/faces/unreject` | Зняти відмову: обличчя знову можна підказувати як цю людину. Та сама можливість |
 | GET | `/api/faces/crop?filePath=...&x=&y=&w=&h=&t=` | Кроп обличчя (`t` — секунда кадру для відео) |
 | GET | `/api/places/suggestions?rootPath=...` | Підказки місць для фото з GPS без місця |
 | GET | `/api/places/nearby?rootPath=...&lat=&lng=` | Ймовірні місця для точки |
@@ -228,13 +228,13 @@ npm run build
 | GET | `/api/media/recaps?rootPath=...` | Спогади: цей день у різні роки, останній тиждень, минулий місяць, цей місяць рік тому, рік тому. Потрібна можливість `recaps` |
 | GET | `/api/faces/unnamed?rootPath=...` | Безіменні обличчя лише з фото, невелика черга. Потрібна можливість `unnamed-faces` |
 | POST | `/api/faces/unnamed/skip` | Прибрати обличчя з цієї черги, не даючи імені. Та сама можливість |
-| GET / PUT | `/api/group-rules` | Правила груп |
+| GET / PUT | `/api/group-rules` | Правила груп. Потрібна можливість `group-rules` |
 | POST | `/api/group-rules/preview` | Скільки фото підходить під правила (ще не збережені) і скільком бракує групи |
-| POST | `/api/group-rules/apply` | Додати групи збережених правил на вже позначені фото |
+| POST | `/api/group-rules/apply` | Додати групи збережених правил на вже позначені фото. Та сама можливість |
 
 ### Можливості API
 
-`GET /health` відповідає `{"ok":true,"auth":false,"features":["recaps","unnamed-faces"]}`. Поле `features` — список імен, які цей процес API вміє. Вікно бере лише перетин зі своїм списком і не викликає маршрут, якого в списку немає.
+`GET /health` відповідає `{"ok":true,"auth":false,"features":["recaps","unnamed-faces","group-rules","face-rejections","face-rescan"]}`. Поле `features` — список імен, які цей процес API вміє. Вікно бере лише перетин зі своїм списком і не викликає маршрут, якого в списку немає.
 
 Старіший API відповідає на `/health` без `features`. Тоді вікно вважає, що нових можливостей немає, і замість порожнього екрана чи прихованої помилки 404 пише, що сервер їх не підтримує і його треба оновити. Сервер не чекає підтвердження від вікна: він лише публікує те, що реалізовано.
 
@@ -244,6 +244,9 @@ npm run build
 |------|-----------|
 | `recaps` | Вкладка **Спогади** і `GET /api/media/recaps` |
 | `unnamed-faces` | Кнопка **Безіменні** на вкладці Обличчя, `GET /api/faces/unnamed` і `POST /api/faces/unnamed/skip` |
+| `group-rules` | Вікно **Правила груп** і маршрути `/api/group-rules`. Старіший API відповідає на запис тегів числом або нічим, без `ruleGroups`; вікно читає це як «правила нічого не додали» |
+| `face-rejections` | Вкладка **Відхилені** на вкладці Обличчя, `GET /api/faces/rejections` і `POST /api/faces/unreject` |
+| `face-rescan` | Меню **Пересканування** (усе заново, глибокий пошук) і `GET /api/faces/plan`. Без цієї можливості меню не показується |
 
 ## Запуск одною командою
 
@@ -346,7 +349,7 @@ dotnet run
 
 У PowerShell та сама змінна: `$env:MediaTagger__ListenUrl = "http://0.0.0.0:5001"`.
 
-У консолі буде рядок `Access key:`. Той самий ключ лежить у `access-key.txt` у каталозі кешу. З ПК перевірте `https://<ip-nas>:5001/health` — відповідь `{"ok":true,"auth":true,"features":["recaps","unnamed-faces"]}`. Без поля `features` вікно вважає API старішим і не викликає нові маршрути. Браузер попередить про сертифікат; саме вікно програми приймає його саме.
+У консолі буде рядок `Access key:`. Той самий ключ лежить у `access-key.txt` у каталозі кешу. З ПК перевірте `https://<ip-nas>:5001/health` — відповідь `{"ok":true,"auth":true,"features":["recaps","unnamed-faces","group-rules","face-rejections","face-rescan"]}`. Без поля `features` вікно вважає API старішим і не викликає нові маршрути. Браузер попередить про сертифікат; саме вікно програми приймає його саме.
 
 ### ПК — вікно застосунку
 

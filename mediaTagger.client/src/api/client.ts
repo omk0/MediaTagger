@@ -1,8 +1,10 @@
-import axios from 'axios'
-import { FeatureId, FEATURE_UNSUPPORTED, featureForUrl, offeredFeatures, supports } from '../features'
+import axios, { AxiosResponse } from 'axios'
+import {
+  FeatureId, FEATURE_UNSUPPORTED, TagsWriteResult, asWriteResult, featureForUrl, offeredFeatures, supports
+} from '../features'
 
 export { FEATURES, FEATURE_UNSUPPORTED } from '../features'
-export type { FeatureId } from '../features'
+export type { FeatureId, TagsWriteResult } from '../features'
 
 /** The built page over http(s) was served by the API itself (a phone or tablet browser), so the API is wherever the page is. */
 function servingOrigin(): string | undefined {
@@ -225,9 +227,6 @@ export interface SortByDateResponse {
   undated: number
   settings: AppSettings
 }
-/** What a tag write did; ruleGroups lists, by file path, the groups the group rules added on top. */
-export interface TagsWriteResult { updated: number; ruleGroups: Record<string, string[]> }
-
 /** How many of a rule's people have to be on the photo. */
 export type GroupRuleMatch = 'Any' | 'All' | 'AtLeast'
 /**
@@ -347,16 +346,21 @@ export const THUMB_SIZE_SMALL = 160
 export interface RecapItem { filePath: string; fileName: string; type: 'image' | 'video'; taken: string }
 export interface RecapGroup { id: string; title: string; count: number; items: RecapItem[] }
 
+/** A tag write's answer, read the same from an API with group rules and from one without. */
+function written(request: Promise<AxiosResponse<unknown>>): Promise<AxiosResponse<TagsWriteResult>> {
+  return request.then(res => ({ ...res, data: asWriteResult(res.data) }))
+}
+
 export const mediaApi = {
   getFiles: (folderPath: string, recursive = false) =>
     api.get<MediaFile[]>('/media/files', { params: { folderPath, recursive } }),
   getFolderTree: (rootPath: string) =>
     api.get<FolderNode>('/media/folder-tree', { params: { rootPath } }),
   updateTags: (filePath: string, tags: FileTags) =>
-    api.put<TagsWriteResult>('/media/tags', { filePath, tags }),
+    written(api.put('/media/tags', { filePath, tags })),
   // Adds tags across a selection; each file keeps its own notes, date and coordinates.
   bulkAddTags: (req: BulkTagsRequest) =>
-    api.put<TagsWriteResult>('/media/tags/bulk', req),
+    written(api.put('/media/tags/bulk', req)),
   getScanProgress: () =>
     api.get<ScanProgress>('/media/scan-progress'),
   folderExists: (folderPath: string) =>
@@ -421,7 +425,7 @@ export const facesApi = {
   // applyTags=false when the caller writes the tags itself (the side panel does).
   // updated counts the faces; ruleGroups is only filled when the tags were written here.
   accept: (items: FaceDecision[], applyTags = true) =>
-    api.post<TagsWriteResult>('/faces/accept', { items, applyTags }),
+    written(api.post('/faces/accept', { items, applyTags })),
   reject: (items: FaceDecision[]) =>
     api.post<number>('/faces/reject', items),
   // Asked for only after the user opens the unnamed queue. Photos, and only a handful.

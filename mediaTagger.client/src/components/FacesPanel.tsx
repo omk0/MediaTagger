@@ -16,8 +16,10 @@ import ManageSearchIcon from '@mui/icons-material/ManageSearch'
 import FaceRetouchingNaturalIcon from '@mui/icons-material/FaceRetouchingNatural'
 import {
   facesApi, mediaApi, FaceScanStatus, FaceScanKind, FaceScanPlan, FaceSuggestionsResponse, FaceSuggestion,
-  PersonSuggestions, BulkTagsRequest, MediaFile, THUMB_SIZE
+  PersonSuggestions, BulkTagsRequest, MediaFile, THUMB_SIZE, FEATURES, FEATURE_UNSUPPORTED
 } from '../api/client'
+import { isFeatureUnsupported } from '../features'
+import { useFeature } from '../useFeature'
 import { FaceAvatar } from './FaceAvatar'
 import { LightboxViewer } from './LightboxViewer'
 import { UnnamedFaces } from './UnnamedFaces'
@@ -313,6 +315,11 @@ export function FacesPanel({
   viewRef.current = view
   const [rejected, setRejected] = useState<PersonSuggestions[] | null>(null)
   const [rejectedLoading, setRejectedLoading] = useState(false)
+  // An older API keeps no list of the faces answered "no", or cannot rescan everything;
+  // the first is explained on its tab, the second is not offered at all.
+  const rejections = useFeature(FEATURES.faceRejections)
+  const [rejectedUnsupported, setRejectedUnsupported] = useState(false)
+  const rescan = useFeature(FEATURES.faceRescan)
   // Rejections answered on the rejected tab; the same idea as `decided`.
   const [restored, setRestored] = useState<Set<string>>(new Set())
   // A face given back to the suggestions may now be suggested again.
@@ -332,13 +339,13 @@ export function FacesPanel({
   }, [roots])
 
   const loadRejected = useCallback(() => {
-    if (!roots.length) return
+    if (!roots.length || rejections !== true) return
     setRejectedLoading(true)
     facesApi.rejections(roots)
       .then(r => setRejected(r.data))
-      .catch(() => {})
+      .catch(error => { if (isFeatureUnsupported(error)) setRejectedUnsupported(true) })
       .finally(() => setRejectedLoading(false))
-  }, [roots])
+  }, [roots, rejections])
 
   useEffect(() => {
     if (!roots.length || !active) return
@@ -576,18 +583,20 @@ export function FacesPanel({
                 onClick={() => setNameUnknown(v => !v)}>
                 Безіменні
               </Button>
-              <Tooltip title="Пересканування">
-                <IconButton size="small" onClick={e => setMenuAnchor(e.currentTarget)}>
-                  <MoreVertIcon fontSize="small" />
-                </IconButton>
-              </Tooltip>
+              {rescan === true && (
+                <Tooltip title="Пересканування">
+                  <IconButton size="small" onClick={e => setMenuAnchor(e.currentTarget)}>
+                    <MoreVertIcon fontSize="small" />
+                  </IconButton>
+                </Tooltip>
+              )}
               <Tooltip title="Оновити">
                 <IconButton size="small" onClick={() => { load(); if (view === 'rejected') loadRejected() }}>
                   <RefreshIcon fontSize="small" />
                 </IconButton>
               </Tooltip>
             </Box>
-            {status?.rescanPending && (
+            {status?.rescanPending && rescan === true && (
               <Box sx={{ display: 'flex', alignItems: 'center', gap: 1, mt: 0.5 }}>
                 <Typography variant="caption" color="warning.main" sx={{ flex: 1 }}>
                   Пересканування зупинено, переглянуто не все
@@ -718,7 +727,8 @@ export function FacesPanel({
               «Повернути» знову дозволяє підказувати це обличчя як цю людину.
             </Typography>
           )}
-          {!active ? null : rejectedLoading && !rejected ? skeletons
+          {!active ? null : rejections === false || rejectedUnsupported ? message(FEATURE_UNSUPPORTED)
+            : rejectedLoading && !rejected ? skeletons
             : rejected && rejectedGroups.length === 0 ? message('Відхилених облич немає') : (
             <FaceGroups groups={rejectedGroups} sent={rejectedSent}
               header={(group, remaining) => {

@@ -1,7 +1,11 @@
 /** Names the API may list on `/health`. Same strings as ApiFeatures.All. */
 export const FEATURES = {
   recaps: 'recaps',
-  unnamedFaces: 'unnamed-faces'
+  unnamedFaces: 'unnamed-faces',
+  groupRules: 'group-rules',
+  faceRejections: 'face-rejections',
+  // An older API takes a scan with any kind and quietly looks for new photos only.
+  faceRescan: 'face-rescan'
 } as const
 
 export type FeatureId = typeof FEATURES[keyof typeof FEATURES]
@@ -11,8 +15,27 @@ export const FEATURE_UNSUPPORTED = 'Ця версія API не підтриму�
 /** Routes added with a feature. A 404 here means the server never offered it. */
 export const FEATURE_ROUTES: { feature: FeatureId; path: string }[] = [
   { feature: FEATURES.recaps, path: '/media/recaps' },
-  { feature: FEATURES.unnamedFaces, path: '/faces/unnamed' }
+  { feature: FEATURES.unnamedFaces, path: '/faces/unnamed' },
+  { feature: FEATURES.groupRules, path: '/group-rules' },
+  { feature: FEATURES.faceRejections, path: '/faces/rejections' },
+  { feature: FEATURES.faceRejections, path: '/faces/unreject' },
+  { feature: FEATURES.faceRescan, path: '/faces/plan' }
 ]
+
+/** What a tag write did; ruleGroups lists, by file path, the groups the group rules added on top. */
+export interface TagsWriteResult { updated: number; ruleGroups: Record<string, string[]> }
+
+/**
+ * A tag write's answer. An API from before group rules answers with a count, or with
+ * nothing, and no rule ever added a group there.
+ */
+export function asWriteResult(data: unknown): TagsWriteResult {
+  if (data != null && typeof data === 'object' && typeof (data as { updated?: unknown }).updated === 'number') {
+    const result = data as Partial<TagsWriteResult>
+    return { updated: result.updated ?? 0, ruleGroups: result.ruleGroups ?? {} }
+  }
+  return { updated: typeof data === 'number' ? data : 0, ruleGroups: {} }
+}
 
 /**
  * null when /health was not reached. A body with no `features` array is an older API

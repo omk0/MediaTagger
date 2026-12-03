@@ -9,6 +9,12 @@ public static class ApiFeatures
 {
     public const string Recaps = "recaps";
     public const string UnnamedFaces = "unnamed-faces";
+    /// <summary>Rules that add a group by who is on a photo: <c>/api/group-rules</c>, and rule groups in tag write results.</summary>
+    public const string GroupRules = "group-rules";
+    /// <summary>The faces answered "no", and taking that back: <c>/api/faces/rejections</c>, <c>/api/faces/unreject</c>.</summary>
+    public const string FaceRejections = "face-rejections";
+    /// <summary>A full or a closer rescan: <c>kind</c> on <c>/api/faces/scan</c>, and <c>/api/faces/plan</c>.</summary>
+    public const string FaceRescan = "face-rescan";
 
-    public static readonly string[] All = { Recaps, UnnamedFaces };
+    public static readonly string[] All = { Recaps, UnnamedFaces, GroupRules, FaceRejections, FaceRescan };
 }

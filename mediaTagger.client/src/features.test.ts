@@ -1,6 +1,8 @@
 import test from 'node:test'
 import assert from 'node:assert/strict'
-import { FEATURES, FEATURE_ROUTES, featureForUrl, isFeatureUnsupported, offeredFeatures, supports } from './features.ts'
+import {
+  FEATURES, FEATURE_ROUTES, asWriteResult, featureForUrl, isFeatureUnsupported, offeredFeatures, supports
+} from './features.ts'
 
 test('a health body without features is an older API', () => {
   assert.equal(offeredFeatures(null), null)
@@ -17,7 +19,21 @@ test('each negotiated feature has the route a 404 would hide', () => {
   for (const id of Object.values(FEATURES)) assert.equal(ids.has(id), true)
   assert.equal(featureForUrl('/api/media/recaps?rootPath=a'), FEATURES.recaps)
   assert.equal(featureForUrl('/api/faces/unnamed/skip'), FEATURES.unnamedFaces)
+  assert.equal(featureForUrl('/api/group-rules/preview'), FEATURES.groupRules)
+  assert.equal(featureForUrl('/api/faces/rejections?rootPath=a'), FEATURES.faceRejections)
+  assert.equal(featureForUrl('/api/faces/unreject'), FEATURES.faceRejections)
+  assert.equal(featureForUrl('/api/faces/plan?rootPath=a'), FEATURES.faceRescan)
   assert.equal(featureForUrl('/api/media/files'), null)
+  assert.equal(featureForUrl('/api/faces/scan?rootPath=a'), null)
+})
+
+test('a tag write from an API without group rules reads as one with none added', () => {
+  assert.deepEqual(asWriteResult(3), { updated: 3, ruleGroups: {} })
+  assert.deepEqual(asWriteResult(''), { updated: 0, ruleGroups: {} })
+  assert.deepEqual(asWriteResult(undefined), { updated: 0, ruleGroups: {} })
+  assert.deepEqual(asWriteResult({ updated: 2, ruleGroups: { 'a.jpg': ['Сім’я'] } }),
+    { updated: 2, ruleGroups: { 'a.jpg': ['Сім’я'] } })
+  assert.deepEqual(asWriteResult({ updated: 1 }), { updated: 1, ruleGroups: {} })
 })
 
 test('a timeout is not an unsupported feature', () => {

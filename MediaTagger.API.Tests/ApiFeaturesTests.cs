@@ -11,6 +11,9 @@ public class ApiFeaturesTests
         Assert.Equal(ApiFeatures.All.Length, ApiFeatures.All.Distinct().Count());
         Assert.Contains(ApiFeatures.Recaps, ApiFeatures.All);
         Assert.Contains(ApiFeatures.UnnamedFaces, ApiFeatures.All);
+        Assert.Contains(ApiFeatures.GroupRules, ApiFeatures.All);
+        Assert.Contains(ApiFeatures.FaceRejections, ApiFeatures.All);
+        Assert.Contains(ApiFeatures.FaceRescan, ApiFeatures.All);
         Assert.All(ApiFeatures.All, name => Assert.Matches("^[a-z0-9-]+$", name));
     }
 }
