@@ -125,11 +125,24 @@ public class FileSystemService
         var groups  = new Dictionary<string, (int Count, string? Cover)>();
         // A person's cover is their latest photo, so it shows how they look now.
         var latest  = new Dictionary<string, DateTime>();
+        // Favorites the same way: the latest one is what was picked most recently, usually.
+        var favorites = new FavoritesStat();
+        DateTime? latestFavorite = null;
 
         foreach (var file in Across(roots))
         {
             var tags = file.Tags;
             var date = tags.DateTaken ?? file.Modified;
+
+            if (tags.Favorite)
+            {
+                favorites.Count++;
+                if (latestFavorite == null || date > latestFavorite)
+                {
+                    latestFavorite = date;
+                    favorites.CoverPath = file.FilePath;
+                }
+            }
 
             void Add(Dictionary<string, (int, string?)> dict, string key)
             {
@@ -155,6 +168,7 @@ public class FileSystemService
             People = people.Select(kv => new PersonStat { Name = kv.Key, Count = kv.Value.Count, CoverPath = kv.Value.Cover }).OrderByDescending(x => x.Count).ToList(),
             Places = places.Select(kv => new PlaceStat  { Name = kv.Key, Count = kv.Value.Count, CoverPath = kv.Value.Cover }).OrderByDescending(x => x.Count).ToList(),
             Groups = groups.Select(kv => new GroupStat  { Name = kv.Key, Count = kv.Value.Count, CoverPath = kv.Value.Cover }).OrderBy(x => x.Name).ToList(),
+            Favorites = favorites,
         };
     }
 
@@ -216,6 +230,8 @@ public class FileSystemService
 
             if (request.Groups?.Any() == true)
                 if (!request.Groups.Any(g => t.Groups.Contains(g, StringComparer.OrdinalIgnoreCase))) return false;
+
+            if (request.Favorite is { } favorite && t.Favorite != favorite) return false;
 
             return true;
         }).ToList();

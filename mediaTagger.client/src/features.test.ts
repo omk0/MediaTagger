@@ -23,7 +23,11 @@ test('each negotiated feature has the route a 404 would hide', () => {
   assert.equal(featureForUrl('/api/faces/rejections?rootPath=a'), FEATURES.faceRejections)
   assert.equal(featureForUrl('/api/faces/unreject'), FEATURES.faceRejections)
   assert.equal(featureForUrl('/api/faces/plan?rootPath=a'), FEATURES.faceRescan)
+  assert.equal(featureForUrl('/api/media/favorite'), FEATURES.favorites)
   assert.equal(featureForUrl('/api/media/files'), null)
+  // The search takes `favorite` too, but a search route is not the feature's own.
+  assert.equal(featureForUrl('/api/media/search'), null)
+  assert.equal(featureForUrl('/api/media/tags'), null)
   assert.equal(featureForUrl('/api/faces/scan?rootPath=a'), null)
 })
 
@@ -34,6 +38,12 @@ test('a tag write from an API without group rules reads as one with none added',
   assert.deepEqual(asWriteResult({ updated: 2, ruleGroups: { 'a.jpg': ['Сім’я'] } }),
     { updated: 2, ruleGroups: { 'a.jpg': ['Сім’я'] } })
   assert.deepEqual(asWriteResult({ updated: 1 }), { updated: 1, ruleGroups: {} })
+})
+
+test('favorites are offered only by an API that lists them', () => {
+  assert.equal(supports(offeredFeatures({ features: ['recaps'] }), FEATURES.favorites), false)
+  assert.equal(supports(offeredFeatures({ features: ['favorites'] }), FEATURES.favorites), true)
+  assert.equal(FEATURES.favorites, 'favorites')
 })
 
 test('a timeout is not an unsupported feature', () => {

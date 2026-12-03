@@ -91,7 +91,8 @@ npm run dev
       "groups": ["Сім'я", "Друзі"],
       "albums": ["Літо 2023", "День народження"],
       "coordinates": { "lat": 50.4501, "lng": 30.5234 },
-      "notes": "Будь-які нотатки"
+      "notes": "Будь-які нотатки",
+      "favorite": true
     }
   }
 }
@@ -101,6 +102,7 @@ npm run dev
 - `_tags.json` не відображається у галереї
 - `coordinates` — якщо не задані вручну, беруться автоматично з EXIF GPS
 - Один файл може належати до кількох альбомів
+- `favorite` — фото в **Улюблених** (сердечко на плитці, у панелі тегів і в переглядачі). Пишеться лише коли позначено. Змінює його тільки `PUT /api/media/favorite`: повний запис тегів (`PUT /api/media/tags`) лишає позначку як є, тож панель зі старішою копією тегів її не зніме. Знайти улюблені — сердечко в рядку пошуку або плитка «Улюблені» на вкладці Бібліотека → Альбоми
 
 ---
 
@@ -207,8 +209,9 @@ npm run build
 |-------|-----|------|
 | GET | `/api/media/files?folderPath=...` | Список файлів у папці |
 | GET | `/api/media/folder-tree?rootPath=...` | Дерево папок |
-| PUT | `/api/media/tags` | Оновити теги файлу |
-| POST | `/api/media/search` | Пошук по тегах |
+| PUT | `/api/media/tags` | Оновити теги файлу. Позначку `favorite` не змінює |
+| PUT | `/api/media/favorite` | Позначити файли як улюблені (`{ filePaths, favorite: true }`) або зняти позначку (`favorite: false`). Решта тегів не змінюється, правила груп не запускаються. Потрібна можливість `favorites` |
+| POST | `/api/media/search` | Пошук по тегах; `favorite: true` — лише улюблені (можливість `favorites`) |
 | GET | `/api/media/all-tags?rootPath=...` | Всі унікальні теги |
 | GET | `/api/media/map-files?rootPath=...` | Файли з координатами |
 | GET | `/api/media/thumbnail?filePath=...` | Мініатюра файлу |
@@ -234,7 +237,7 @@ npm run build
 
 ### Можливості API
 
-`GET /health` відповідає `{"ok":true,"auth":false,"features":["recaps","unnamed-faces","group-rules","face-rejections","face-rescan"]}`. Поле `features` — список імен, які цей процес API вміє. Вікно бере лише перетин зі своїм списком і не викликає маршрут, якого в списку немає.
+`GET /health` відповідає `{"ok":true,"auth":false,"features":["recaps","unnamed-faces","group-rules","face-rejections","face-rescan","favorites"]}`. Поле `features` — список імен, які цей процес API вміє. Вікно бере лише перетин зі своїм списком і не викликає маршрут, якого в списку немає.
 
 Старіший API відповідає на `/health` без `features`. Тоді вікно вважає, що нових можливостей немає, і замість порожнього екрана чи прихованої помилки 404 пише, що сервер їх не підтримує і його треба оновити. Сервер не чекає підтвердження від вікна: він лише публікує те, що реалізовано.
 
@@ -247,6 +250,7 @@ npm run build
 | `group-rules` | Вікно **Правила груп** і маршрути `/api/group-rules`. Старіший API відповідає на запис тегів числом або нічим, без `ruleGroups`; вікно читає це як «правила нічого не додали» |
 | `face-rejections` | Вкладка **Відхилені** на вкладці Обличчя, `GET /api/faces/rejections` і `POST /api/faces/unreject` |
 | `face-rescan` | Меню **Пересканування** (усе заново, глибокий пошук) і `GET /api/faces/plan`. Без цієї можливості меню не показується |
+| `favorites` | Сердечка «Улюблені» на плитках, у панелі тегів і в переглядачі, фільтр у пошуку, плитка «Улюблені» в бібліотеці; `PUT /api/media/favorite`, `favorite` у тегах і в пошуку, `favorites` у `library-stats`. Старіший API пошук за `favorite` не знає і повернув би всі файли, тож без цієї можливості нічого з цього не показується |
 
 ## Запуск одною командою
 
@@ -349,7 +353,7 @@ dotnet run
 
 У PowerShell та сама змінна: `$env:MediaTagger__ListenUrl = "http://0.0.0.0:5001"`.
 
-У консолі буде рядок `Access key:`. Той самий ключ лежить у `access-key.txt` у каталозі кешу. З ПК перевірте `https://<ip-nas>:5001/health` — відповідь `{"ok":true,"auth":true,"features":["recaps","unnamed-faces","group-rules","face-rejections","face-rescan"]}`. Без поля `features` вікно вважає API старішим і не викликає нові маршрути. Браузер попередить про сертифікат; саме вікно програми приймає його саме.
+У консолі буде рядок `Access key:`. Той самий ключ лежить у `access-key.txt` у каталозі кешу. З ПК перевірте `https://<ip-nas>:5001/health` — відповідь `{"ok":true,"auth":true,"features":["recaps","unnamed-faces","group-rules","face-rejections","face-rescan","favorites"]}`. Без поля `features` вікно вважає API старішим і не викликає нові маршрути. Браузер попередить про сертифікат; саме вікно програми приймає його саме.
 
 ### ПК — вікно застосунку
 

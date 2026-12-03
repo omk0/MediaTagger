@@ -9,9 +9,14 @@ import PhotoAlbumIcon from '@mui/icons-material/PhotoAlbum'
 import LocationOnIcon from '@mui/icons-material/LocationOn'
 import GroupsIcon from '@mui/icons-material/Groups'
 import RuleIcon from '@mui/icons-material/Rule'
-import { mediaApi, facesApi, LibraryStats, SearchRequest, FaceSuggestion, THUMB_SIZE } from '../api/client'
+import FavoriteIcon from '@mui/icons-material/Favorite'
+import {
+  mediaApi, facesApi, LibraryStats, SearchRequest, FaceSuggestion, FavoritesStat, THUMB_SIZE, FEATURES
+} from '../api/client'
 import { Thumbnail } from './Thumbnail'
 import { FaceAvatar } from './FaceAvatar'
+import { FAVORITE_COLOR } from './FavoriteButton'
+import { useFeature } from '../useFeature'
 
 // Fixed-size squares: covers keep their shape whatever the panel width, and a wide
 // window shows more of them instead of two stretched columns.
@@ -48,6 +53,7 @@ export function LibraryPanel({ roots, refreshKey, active, onFilter, onPeopleRena
   const [saveError, setSaveError] = useState('')
   // What the currently shown numbers were built from.
   const loadedFor = useRef<string | null>(null)
+  const favoritesOffered = useFeature(FEATURES.favorites) === true
 
   useEffect(() => {
     if (!roots.length || !active) return
@@ -91,6 +97,9 @@ export function LibraryPanel({ roots, refreshKey, active, onFilter, onPeopleRena
   ]
 
   const current = tabs[tab]
+  // Favorites lead the albums, the way a phone's gallery keeps them: one album the
+  // library makes by itself. Shown even when empty, so the heart is found.
+  const favorites = favoritesOffered && current.filterKey === 'albums' ? stats?.favorites ?? null : null
 
   const togglePicked = (name: string) => {
     const key = name.toLowerCase()
@@ -175,12 +184,16 @@ export function LibraryPanel({ roots, refreshKey, active, onFilter, onPeopleRena
               <Skeleton key={i} variant="rounded" width={TILE_SIZE} height={TILE_SIZE} />
             ))}
           </Box>
-        ) : current.items.length === 0 ? (
+        ) : current.items.length === 0 && !favorites ? (
           <Typography color="text.secondary" variant="body2" sx={{ textAlign: 'center', mt: 4 }}>
             Немає даних
           </Typography>
         ) : (
           <Box sx={tileGrid}>
+            {favorites && (
+              <FavoritesTile stat={favorites}
+                onOpen={() => onFilter({ favorite: true, rootPath: roots[0], rootPaths: roots })} />
+            )}
             {current.items.map((item) => (
               <Tooltip key={item.name} title={`Показати всі (${item.count})`}>
                 <Card
@@ -264,5 +277,50 @@ export function LibraryPanel({ roots, refreshKey, active, onFilter, onPeopleRena
         </DialogActions>
       </Dialog>
     </Box>
+  )
+}
+
+/** The favorites, as a tile like an album's; with none yet, it says how to add one. */
+function FavoritesTile({ stat, onOpen }: { stat: FavoritesStat; onOpen: () => void }) {
+  const empty = stat.count === 0
+  return (
+    <Tooltip title={empty ? 'Позначайте фото сердечком — вони збиратимуться тут' : `Показати всі (${stat.count})`}>
+      <Card
+        onClick={empty ? undefined : onOpen}
+        sx={{
+          position: 'relative',
+          width: TILE_SIZE, height: TILE_SIZE,
+          cursor: empty ? 'default' : 'pointer',
+          bgcolor: 'background.default',
+          border: '1px solid', borderColor: 'divider',
+          '&:hover': empty ? undefined : { borderColor: FAVORITE_COLOR, transform: 'scale(1.02)' },
+          transition: 'all 0.15s'
+        }}
+      >
+        {stat.coverPath ? (
+          <Thumbnail src={mediaApi.getThumbnailUrl(stat.coverPath, THUMB_SIZE)} alt="Улюблені" iconSize={24} />
+        ) : (
+          <Box sx={{ height: '100%', bgcolor: 'action.hover', display: 'flex', alignItems: 'center', justifyContent: 'center' }}>
+            <FavoriteIcon sx={{ fontSize: 40, color: 'text.disabled' }} />
+          </Box>
+        )}
+        <FavoriteIcon sx={{
+          position: 'absolute', top: 6, right: 6, fontSize: 20, color: FAVORITE_COLOR,
+          filter: 'drop-shadow(0 1px 3px rgba(0,0,0,0.8))'
+        }} />
+        <Box sx={{
+          position: 'absolute', left: 0, right: 0, bottom: 0,
+          px: 1, pt: 2, pb: 0.75,
+          background: 'linear-gradient(transparent, rgba(0,0,0,0.85))'
+        }}>
+          <Typography variant="caption" fontWeight={600} noWrap display="block" sx={{ color: '#fff' }}>
+            Улюблені
+          </Typography>
+          <Typography variant="caption" sx={{ color: 'rgba(255,255,255,0.7)' }}>
+            {empty ? 'Ще немає' : `${stat.count} фото`}
+          </Typography>
+        </Box>
+      </Card>
+    </Tooltip>
   )
 }

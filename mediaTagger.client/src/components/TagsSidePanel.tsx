@@ -13,12 +13,15 @@ import ContentCopyIcon from '@mui/icons-material/ContentCopy'
 import ContentPasteIcon from '@mui/icons-material/ContentPaste'
 import DeleteIcon from '@mui/icons-material/DeleteOutline'
 import InfoOutlinedIcon from '@mui/icons-material/InfoOutlined'
+import FavoriteIcon from '@mui/icons-material/Favorite'
+import FavoriteBorderIcon from '@mui/icons-material/FavoriteBorder'
 import { MediaFile, FileTags, Coordinates, BulkTagsRequest, apiIsLocal, mediaApi, THUMB_SIZE, THUMB_SIZE_SMALL } from '../api/client'
 import { remoteHides } from '../remoteUi'
 import { CoordinatePicker } from './CoordinatePicker'
 import { Thumbnail } from './Thumbnail'
 import { PhotoFaces } from './PhotoFaces'
 import { PlaceHint } from './PlaceHint'
+import { FavoriteButton, FAVORITE_COLOR } from './FavoriteButton'
 import { useElectron } from '../hooks/useElectron'
 import { describeApiError } from '../utils/apiErrors'
 import { usePhoneLayout } from '../hooks/usePhoneLayout'
@@ -60,6 +63,11 @@ interface Props {
   onDelete: (files: MediaFile[]) => void
   /** Opens the photo in the viewer. A touch screen cannot double-click a tile; it taps the preview here. */
   onView?: (file: MediaFile) => void
+  /**
+   * Marks the files as favorites, or takes the mark off, straight away rather than with
+   * the other tags. Left out where the API does not keep the mark.
+   */
+  onFavorite?: (filePaths: string[], favorite: boolean) => void
 }
 
 type SaveState = 'idle' | 'saving' | 'saved' | 'error'
@@ -171,7 +179,7 @@ function PanelFrame({ docked, open, phone, onClose, children }: {
 
 export function TagsSidePanel({
   selection, docked = false, open = selection.length > 0, onClose, onSaved, onAutoSaved, allTags, roots,
-  defaultPhotographer, onDelete, onView
+  defaultPhotographer, onDelete, onView, onFavorite
 }: Props) {
   const file = selection.length === 1 ? selection[0] : null
   const bulk = selection.length > 1
@@ -437,6 +445,10 @@ export function TagsSidePanel({
           <Divider />
 
           <Box sx={{ flex: 1, overflowY: 'auto', p: 2, display: 'flex', flexDirection: 'column', gap: 2 }}>
+            {onFavorite && (
+              <BulkFavorites selection={selection} onFavorite={onFavorite} />
+            )}
+
             <Typography variant="caption" color="text.secondary">
               Теги <strong>додаються</strong> до наявних. Дата, координати та нотатки
               кожного файлу лишаються без змін.
@@ -542,6 +554,12 @@ export function TagsSidePanel({
             <Typography variant="subtitle1" fontWeight={600} noWrap sx={{ flex: 1 }}>
               {file.fileName}
             </Typography>
+            {/* The file as the app has it now, not this panel's copy: a heart clicked on
+                the tile or in the viewer shows here too. */}
+            {onFavorite && (
+              <FavoriteButton on={!!file.tags.favorite}
+                onToggle={() => onFavorite([file.filePath], !file.tags.favorite)} />
+            )}
             {canReveal && (
               <Tooltip title="Показати у провіднику">
                 <IconButton size="small" onClick={() => revealInExplorer(file.filePath)}>
@@ -760,5 +778,34 @@ export function TagsSidePanel({
         />
       )}
     </>
+  )
+}
+
+/**
+ * Favorites for a whole selection. Applied at once, apart from the tags below: the
+ * mark is either there or not, so there is nothing to collect first.
+ */
+function BulkFavorites({ selection, onFavorite }: {
+  selection: MediaFile[]
+  onFavorite: (filePaths: string[], favorite: boolean) => void
+}) {
+  const marked = selection.filter(f => f.tags.favorite).length
+  return (
+    <Box sx={{ display: 'flex', alignItems: 'center', gap: 1, flexWrap: 'wrap' }}>
+      <FavoriteIcon fontSize="small" sx={{ color: marked ? FAVORITE_COLOR : 'text.disabled' }} />
+      <Typography variant="body2" sx={{ flex: 1, minWidth: 120 }}>
+        Улюблені: {marked} з {selection.length}
+      </Typography>
+      <Button size="small" variant="outlined" startIcon={<FavoriteIcon />}
+        disabled={marked === selection.length}
+        onClick={() => onFavorite(selection.filter(f => !f.tags.favorite).map(f => f.filePath), true)}>
+        Додати всі
+      </Button>
+      <Button size="small" color="inherit" startIcon={<FavoriteBorderIcon />}
+        disabled={marked === 0}
+        onClick={() => onFavorite(selection.filter(f => f.tags.favorite).map(f => f.filePath), false)}>
+        Прибрати
+      </Button>
+    </Box>
   )
 }

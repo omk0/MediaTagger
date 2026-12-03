@@ -17,10 +17,13 @@ import OpenInNewIcon from '@mui/icons-material/OpenInNew'
 import FolderOpenIcon from '@mui/icons-material/FolderOpen'
 import DriveFileRenameOutlineIcon from '@mui/icons-material/DriveFileRenameOutline'
 import DriveFileMoveIcon from '@mui/icons-material/DriveFileMove'
+import FavoriteIcon from '@mui/icons-material/Favorite'
+import FavoriteBorderIcon from '@mui/icons-material/FavoriteBorder'
 import { MediaFile, apiIsLocal, mediaApi, THUMB_SIZE } from '../api/client'
 import { remoteHides } from '../remoteUi'
 import { FileGroup, GroupField, SortDir, SortField } from '../utils/mediaOrder'
 import { Thumbnail } from './Thumbnail'
+import { FAVORITE_COLOR, favoriteLabel } from './FavoriteButton'
 import { useElectron } from '../hooks/useElectron'
 import { usePhoneLayout } from '../hooks/usePhoneLayout'
 
@@ -62,6 +65,8 @@ interface Props {
   onDelete: (file: MediaFile) => void
   onRename: (file: MediaFile) => void
   onMove: (file: MediaFile) => void
+  /** Marks the file as a favorite or takes the mark off. Without it the tiles show no heart. */
+  onToggleFavorite?: (file: MediaFile) => void
 }
 
 /**
@@ -115,14 +120,18 @@ const TileRoot = styled('div')(({ theme }) => ({
   outlineOffset: 2,
   transition: 'transform 0.15s, outline-color 0.15s, opacity 0.15s',
   // A touch screen keeps :hover on whatever was tapped last, so it gets none of this.
+  // An empty heart waits for the pointer; a favorite's stays in view.
+  '& .fav-btn[data-on="false"]': { opacity: 0 },
   '@media (hover: hover)': {
     '&:hover': { transform: 'scale(1.02)' },
-    '&:hover .drag-hint, &:hover .menu-btn': { opacity: 1 }
+    '&:hover .drag-hint, &:hover .menu-btn, &:hover .fav-btn': { opacity: 1 }
   },
   // Never shown there, the menu button would still catch taps meant for the photo.
-  // What it offers is in the viewer and the tags panel.
+  // What it offers is in the viewer and the tags panel. The heart only says which
+  // photos are favorites; it is changed in the viewer or the panel too.
   '@media (hover: none)': {
-    '& .menu-btn': { display: 'none' }
+    '& .menu-btn, & .fav-btn[data-on="false"]': { display: 'none' },
+    '& .fav-btn': { pointerEvents: 'none' }
   },
   '&[data-selected="true"]': { outlineColor: theme.palette.primary.main },
   '&[data-dragging="true"]': { opacity: 0.5 }
@@ -136,12 +145,14 @@ interface TileProps {
   onDoubleClick: (file: MediaFile) => void
   onDragStart: (e: React.DragEvent, file: MediaFile) => void
   onMenu: (e: React.MouseEvent<HTMLElement>, file: MediaFile) => void
+  onFavorite?: (file: MediaFile) => void
   canDrag: boolean
 }
 
 // Memoised so that selecting one photo re-renders that tile, not the whole screen.
-const Tile = memo(function Tile({ file, selected, dragging, onClick, onDoubleClick, onDragStart, onMenu, canDrag }: TileProps) {
+const Tile = memo(function Tile({ file, selected, dragging, onClick, onDoubleClick, onDragStart, onMenu, onFavorite, canDrag }: TileProps) {
   const labels = file.tags.people.length > 0 ? file.tags.people : file.tags.albums
+  const favorite = !!file.tags.favorite
   return (
     <TileRoot
       draggable={canDrag}
@@ -201,7 +212,7 @@ const Tile = memo(function Tile({ file, selected, dragging, onClick, onDoubleCli
         <Box sx={{
           position: 'absolute', bottom: 0, left: 0, right: 0,
           background: 'linear-gradient(transparent, rgba(0,0,0,0.75))',
-          p: 0.8, display: 'flex', flexWrap: 'wrap', gap: 0.3
+          p: 0.8, pr: onFavorite ? 4 : 0.8, display: 'flex', flexWrap: 'wrap', gap: 0.3
         }}>
           {labels.slice(0, 2).map(label => (
             <Chip key={label} label={label} size="small"
@@ -213,6 +224,29 @@ const Tile = memo(function Tile({ file, selected, dragging, onClick, onDoubleCli
           )}
         </Box>
       )}
+
+      {/* Clicking it changes the mark only: the tile is neither selected nor opened. */}
+      {onFavorite && (
+        <IconButton
+          className="fav-btn"
+          data-on={favorite}
+          size="small"
+          title={favoriteLabel(favorite)}
+          aria-label={favoriteLabel(favorite)}
+          aria-pressed={favorite}
+          onClick={e => { e.stopPropagation(); onFavorite(file) }}
+          onDoubleClick={e => e.stopPropagation()}
+          sx={{
+            position: 'absolute', bottom: 2, right: 2, p: 0.4,
+            transition: 'opacity 0.2s',
+            color: favorite ? FAVORITE_COLOR : 'white',
+            filter: 'drop-shadow(0 1px 3px rgba(0,0,0,0.8))',
+            '&:hover': { bgcolor: 'rgba(0,0,0,0.35)' }
+          }}
+        >
+          {favorite ? <FavoriteIcon sx={{ fontSize: 18 }} /> : <FavoriteBorderIcon sx={{ fontSize: 18 }} />}
+        </IconButton>
+      )}
     </TileRoot>
   )
 })
@@ -220,7 +254,7 @@ const Tile = memo(function Tile({ file, selected, dragging, onClick, onDoubleCli
 export function MediaGallery({
   groups, orderedFiles, loading, recursive, onRecursiveChange,
   sortField, sortDir, groupBy, onSortField, onSortDir, onGroupBy,
-  selectedPaths, onSelectionChange, onDoubleClick, onDelete, onRename, onMove
+  selectedPaths, onSelectionChange, onDoubleClick, onDelete, onRename, onMove, onToggleFavorite
 }: Props) {
   const { startNativeDrag, isElectron, revealInExplorer, openFile } = useElectron()
   const canDrag = !remoteHides('native-drag', apiIsLocal)
@@ -429,6 +463,7 @@ export function MediaGallery({
                         onDoubleClick={onDoubleClick}
                         onDragStart={handleDragStart}
                         onMenu={handleMenuOpen}
+                        onFavorite={onToggleFavorite}
                         canDrag={canDrag}
                       />
                     ))}

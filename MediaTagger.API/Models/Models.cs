@@ -72,6 +72,13 @@ public class FileTags
     // (see FileSystemService.GetMediaFiles) so the UI always has a value to show and
     // the user can override it — e.g. when EXIF is missing or wrong.
     public DateTime? DateTaken { get; set; }
+    /// <summary>
+    /// Marked as a favorite. Only <c>PUT /api/media/favorite</c> changes it: a whole-tags
+    /// write keeps what is stored, so a panel holding an older copy of the tags — or a
+    /// client from before favorites — cannot clear it. Left out of the file when not set.
+    /// </summary>
+    [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingDefault)]
+    public bool Favorite { get; set; }
 }
 
 public class Coordinates
@@ -135,6 +142,13 @@ public class BulkTagsRequest
     public string? Photographer { get; set; }
 }
 
+/// <summary>Marks files as favorites, or takes the mark off. Nothing else on them changes.</summary>
+public class FavoriteRequest
+{
+    public List<string> FilePaths { get; set; } = new();
+    public bool Favorite { get; set; } = true;
+}
+
 public class SearchRequest
 {
     public string? Query { get; set; }
@@ -142,6 +156,8 @@ public class SearchRequest
     public string? Place { get; set; }
     public List<string>? Albums { get; set; }
     public List<string>? Groups { get; set; }
+    /// <summary>True keeps only favorites, false only the rest; absent does not look.</summary>
+    public bool? Favorite { get; set; }
     public string RootPath { get; set; } = "";
     /// <summary>When set, the search covers each of these instead of <see cref="RootPath"/> alone.</summary>
     public List<string> RootPaths { get; set; } = new();
@@ -161,7 +177,11 @@ public class LibraryStats
     public List<PersonStat> People { get; set; } = new();
     public List<PlaceStat> Places { get; set; } = new();
     public List<GroupStat> Groups { get; set; } = new();
+    public FavoritesStat Favorites { get; set; } = new();
 }
+
+/// <summary>How many favorites there are; the cover is the latest of them.</summary>
+public class FavoritesStat { public int Count { get; set; } public string? CoverPath { get; set; } }
 
 /// <summary>What a tag write did: how many files it touched, and what the group rules added on top.</summary>
 public class TagsWriteResult

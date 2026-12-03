@@ -14,6 +14,7 @@ public class ApiFeaturesTests
         Assert.Contains(ApiFeatures.GroupRules, ApiFeatures.All);
         Assert.Contains(ApiFeatures.FaceRejections, ApiFeatures.All);
         Assert.Contains(ApiFeatures.FaceRescan, ApiFeatures.All);
+        Assert.Contains(ApiFeatures.Favorites, ApiFeatures.All);
         Assert.All(ApiFeatures.All, name => Assert.Matches("^[a-z0-9-]+$", name));
     }
 }

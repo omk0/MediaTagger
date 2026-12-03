@@ -151,6 +151,45 @@ public class TagsService
         return result;
     }
 
+    /// <summary>
+    /// Marks or unmarks files as favorites and touches nothing else on them. Group rules are
+    /// not run: they look at who is on a photo and where, which this does not change. A folder
+    /// where every file already had the wanted mark is not rewritten.
+    /// </summary>
+    public TagsWriteResult SetFavorite(IEnumerable<string> filePaths, bool favorite)
+    {
+        var result = new TagsWriteResult();
+
+        foreach (var folder in filePaths.GroupBy(p => Path.GetDirectoryName(p) ?? "", StoredPath.Comparer))
+        {
+            lock (_writeGate)
+            {
+                var tagsFile = ReadForWrite(folder.Key);
+                var changed = false;
+
+                foreach (var filePath in folder)
+                {
+                    result.Updated++;
+                    var fileName = Path.GetFileName(filePath);
+                    if (!tagsFile.Files.TryGetValue(fileName, out var tags))
+                    {
+                        // A file with nothing recorded is not a favorite already.
+                        if (!favorite) continue;
+                        tagsFile.Files[fileName] = tags = TakeRemoved(tagsFile, fileName) ?? new FileTags();
+                        changed = true;
+                    }
+                    if (tags.Favorite == favorite) continue;
+                    tags.Favorite = favorite;
+                    changed = true;
+                }
+
+                if (changed) WriteTagsFile(folder.Key, tagsFile);
+            }
+        }
+
+        return result;
+    }
+
     /// <summary>The groups the rules added, or null when the write left them nothing to do.</summary>
     private List<string>? RunRules(FileTags? before, FileTags after)
     {
@@ -304,7 +343,10 @@ public class TagsService
         }
     }
 
-    /// <summary>Replaces one file's tags, and reports any group the rules added to them.</summary>
+    /// <summary>
+    /// Replaces one file's tags, and reports any group the rules added to them. The favorite
+    /// mark is kept as stored; <see cref="SetFavorite"/> is what changes it.
+    /// </summary>
     public TagsWriteResult UpdateFileTags(string filePath, FileTags tags)
     {
         var folder = Path.GetDirectoryName(filePath) ?? "";
@@ -314,6 +356,7 @@ public class TagsService
         {
             var tagsFile = ReadForWrite(folder);
             tagsFile.Files.TryGetValue(fileName, out var before);
+            tags.Favorite = (before ?? PeekRemoved(tagsFile, fileName))?.Favorite ?? false;
             if (RunRules(before, tags) is { } added) result.RuleGroups[filePath] = added;
             tagsFile.Files[fileName] = tags;
             tagsFile.Removed?.Remove(fileName);

@@ -192,6 +192,32 @@ public class RenameTests
     }
 
     [Fact]
+    public void A_favorite_stays_a_favorite_through_a_rename_and_a_move()
+    {
+        using var world = new RenameWorld();
+        var root = world.Dir("library");
+        var from = Path.Combine(root, "inbox");
+        var to = Path.Combine(root, "kept");
+        Directory.CreateDirectory(from);
+        Directory.CreateDirectory(to);
+        var file = Path.Combine(from, "a.jpg");
+        File.WriteAllBytes(file, new byte[] { 1, 2, 3 });
+        world.Tags.UpdateFileTags(file, new FileTags { People = new() { "Анна" } });
+        world.Tags.SetFavorite(new[] { file }, true);
+
+        var renamed = world.Rename.Rename(file, "b.jpg", merge: false);
+        Assert.Null(renamed.Code);
+        Assert.True(world.Tags.ReadTagsFile(from).Files["b.jpg"].Favorite);
+
+        var moved = world.Rename.MoveInto(renamed.Path!, to, merge: false);
+        Assert.Null(moved.Code);
+        var tags = world.Tags.ReadTagsFile(to).Files["b.jpg"];
+        Assert.True(tags.Favorite);
+        Assert.Equal(new[] { "Анна" }, tags.People);
+        Assert.Empty(world.Tags.ReadTagsFile(from).Files);
+    }
+
+    [Fact]
     public void Moving_a_folder_into_itself_is_refused()
     {
         using var world = new RenameWorld();

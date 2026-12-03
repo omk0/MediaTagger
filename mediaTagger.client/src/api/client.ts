@@ -160,6 +160,11 @@ export interface FileTags {
   place: string; groups: string[]
   albums: string[]; coordinates?: Coordinates; notes: string
   dateTaken?: string
+  /**
+   * Marked as a favorite; absent means not. Only mediaApi.setFavorite changes it: a whole
+   * tags write keeps what the server has, whatever this says.
+   */
+  favorite?: boolean
 }
 export interface ExifData {
   gpsCoordinates?: Coordinates; dateTaken?: string; camera?: string
@@ -175,14 +180,20 @@ export interface SearchRequest {
   query?: string; people?: string[]; place?: string
   albums?: string[]; groups?: string[]; rootPath: string
   rootPaths?: string[]
+  /** True keeps only favorites. An API without the `favorites` feature ignores it. */
+  favorite?: boolean
 }
 export interface AlbumStat  { name: string; count: number; coverPath?: string }
 export interface PersonStat { name: string; count: number; coverPath?: string }
 export interface PlaceStat  { name: string; count: number; coverPath?: string }
 export interface GroupStat  { name: string; count: number; coverPath?: string }
+/** How many favorites there are, with the latest of them as the cover. */
+export interface FavoritesStat { count: number; coverPath?: string | null }
 export interface LibraryStats {
   albums: AlbumStat[]; people: PersonStat[]
   places: PlaceStat[]; groups: GroupStat[]
+  /** Absent from an API without the `favorites` feature. */
+  favorites?: FavoritesStat
 }
 /** How the face scan looks at videos: skip them, cover frame only, frames across the clip, or more of them. */
 export type VideoFaceMode = 'Off' | 'Cover' | 'Frames' | 'Detailed'
@@ -361,6 +372,9 @@ export const mediaApi = {
   // Adds tags across a selection; each file keeps its own notes, date and coordinates.
   bulkAddTags: (req: BulkTagsRequest) =>
     written(api.put('/media/tags/bulk', req)),
+  // Marks or unmarks favorites; nothing else on the files changes. Needs the `favorites` feature.
+  setFavorite: (filePaths: string[], favorite: boolean) =>
+    written(api.put('/media/favorite', { filePaths, favorite })),
   getScanProgress: () =>
     api.get<ScanProgress>('/media/scan-progress'),
   folderExists: (folderPath: string) =>

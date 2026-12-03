@@ -35,6 +35,7 @@ public class TagsSafetyTests : IDisposable
         Assert.Throws<TagsFileUnreadableException>(() =>
             _tags.AddTagsToFiles(new[] { Photo("b.jpg") }, new BulkTagsRequest { People = new() { "Олег" } }));
         Assert.Throws<TagsFileUnreadableException>(() => _tags.RemoveFileTags(Photo("c.jpg")));
+        Assert.Throws<TagsFileUnreadableException>(() => _tags.SetFavorite(new[] { Photo("d.jpg") }, true));
 
         Assert.Equal(broken, File.ReadAllText(TagsPath));
     }
@@ -163,6 +164,97 @@ public class TagsSafetyTests : IDisposable
         Assert.Equal(1, skipped);
         Assert.Equal("{ broken", File.ReadAllText(Path.Combine(bad, "_tags.json")));
         Assert.Equal(new[] { "Анна" }, _tags.ReadTagsFile(good).Files["a.jpg"].People);
+    }
+
+    [Fact]
+    public void A_favorite_mark_changes_nothing_else_and_is_left_out_of_the_file_when_off()
+    {
+        var photo = Photo();
+        _tags.UpdateFileTags(photo, new FileTags
+        {
+            People = new() { "Анна" }, Notes = "море", DateTaken = new DateTime(2021, 7, 1, 10, 0, 0)
+        });
+
+        var marked = _tags.SetFavorite(new[] { photo }, true);
+
+        Assert.Equal(1, marked.Updated);
+        Assert.Empty(marked.RuleGroups);
+        var tags = _tags.GetFileTags(photo);
+        Assert.True(tags.Favorite);
+        Assert.Equal(new[] { "Анна" }, tags.People);
+        Assert.Equal("море", tags.Notes);
+        Assert.Equal(new DateTime(2021, 7, 1, 10, 0, 0), tags.DateTaken);
+        Assert.Contains("\"favorite\": true", File.ReadAllText(TagsPath));
+
+        _tags.SetFavorite(new[] { photo }, false);
+
+        Assert.False(_tags.GetFileTags(photo).Favorite);
+        Assert.Equal(new[] { "Анна" }, _tags.GetFileTags(photo).People);
+        Assert.DoesNotContain("favorite", File.ReadAllText(TagsPath));
+    }
+
+    [Fact]
+    public void A_whole_tags_write_keeps_the_favorite_mark_whatever_it_says()
+    {
+        var photo = Photo();
+        _tags.SetFavorite(new[] { photo }, true);
+
+        // A panel opened before the heart was clicked, or a client from before favorites.
+        _tags.UpdateFileTags(photo, new FileTags { People = new() { "Олег" }, Favorite = false });
+        Assert.True(_tags.GetFileTags(photo).Favorite);
+        Assert.Equal(new[] { "Олег" }, _tags.GetFileTags(photo).People);
+
+        // Nor can such a write put the mark on.
+        var other = Photo("b.jpg");
+        _tags.UpdateFileTags(other, new FileTags { Favorite = true });
+        Assert.False(_tags.GetFileTags(other).Favorite);
+    }
+
+    [Fact]
+    public void Taking_the_mark_off_a_file_with_no_tags_writes_nothing()
+    {
+        var photo = Photo();
+
+        var result = _tags.SetFavorite(new[] { photo }, false);
+
+        Assert.Equal(1, result.Updated);
+        Assert.False(File.Exists(TagsPath));
+    }
+
+    [Fact]
+    public void A_favorite_mark_is_set_on_a_whole_selection_and_leaves_the_rest_alone()
+    {
+        var a = Photo("a.jpg");
+        var b = Photo("b.jpg");
+        var c = Photo("c.jpg");
+        _tags.AddTagsToFiles(new[] { a, b, c }, new BulkTagsRequest { Albums = new() { "Літо" } });
+
+        _tags.SetFavorite(new[] { a, b }, true);
+
+        var file = _tags.ReadTagsFile(_dir);
+        Assert.True(file.Files["a.jpg"].Favorite);
+        Assert.True(file.Files["b.jpg"].Favorite);
+        Assert.False(file.Files["c.jpg"].Favorite);
+        Assert.All(file.Files.Values, t => Assert.Equal(new[] { "Літо" }, t.Albums));
+
+        // Already as asked: the file is not written again.
+        var written = File.GetLastWriteTimeUtc(TagsPath);
+        File.SetLastWriteTimeUtc(TagsPath, written.AddMinutes(-5));
+        _tags.SetFavorite(new[] { a, b }, true);
+        Assert.Equal(written.AddMinutes(-5), File.GetLastWriteTimeUtc(TagsPath));
+    }
+
+    [Fact]
+    public void A_deleted_favorite_comes_back_as_a_favorite()
+    {
+        var photo = Photo();
+        _tags.SetFavorite(new[] { photo }, true);
+        _tags.RemoveFileTags(photo);
+
+        // Saved again before the listing restored it: the kept mark is not lost.
+        _tags.UpdateFileTags(photo, new FileTags { People = new() { "Анна" } });
+
+        Assert.True(_tags.GetFileTags(photo).Favorite);
     }
 
     [Fact]

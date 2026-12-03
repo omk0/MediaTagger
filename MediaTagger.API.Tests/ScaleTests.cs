@@ -247,6 +247,35 @@ public class LibraryListingTests
 
         Assert.Equal("one.jpg", found.Single().FileName);
     }
+
+    [Fact]
+    public void Favorites_are_found_by_search_and_counted_in_the_library()
+    {
+        using var world = new LibraryWorld();
+        var dir = world.Folder("a", new[]
+        {
+            ("one.jpg", new FileTags { Favorite = true, DateTaken = new DateTime(2020, 1, 1) }),
+            ("two.jpg", new FileTags { People = new() { "Олег" }, DateTaken = new DateTime(2023, 1, 1) })
+        });
+        var roots = new List<string> { world.Library };
+
+        Assert.Equal("one.jpg", world.Files.Search(new SearchRequest { RootPaths = roots, Favorite = true }).Single().FileName);
+        Assert.Equal("two.jpg", world.Files.Search(new SearchRequest { RootPaths = roots, Favorite = false }).Single().FileName);
+        Assert.Equal(2, world.Files.Search(new SearchRequest { RootPaths = roots, Query = ".jpg" }).Count);
+        Assert.Empty(world.Files.Search(new SearchRequest { RootPaths = roots, Favorite = true, People = new() { "Олег" } }));
+
+        var stats = world.Files.GetLibraryStats(roots);
+        Assert.Equal(1, stats.Favorites.Count);
+        Assert.Equal(Path.Combine(dir, "one.jpg"), stats.Favorites.CoverPath);
+
+        // The mark goes through the tags service like any edit, and the counts follow it.
+        world.Tags.SetFavorite(new[] { Path.Combine(dir, "two.jpg") }, true);
+        var after = world.Files.GetLibraryStats(roots);
+        Assert.Equal(2, after.Favorites.Count);
+        Assert.Equal(Path.Combine(dir, "two.jpg"), after.Favorites.CoverPath);
+        Assert.Equal(new[] { "Олег" }, world.Files.Search(new SearchRequest { RootPaths = roots, Favorite = true })
+            .Single(f => f.FileName == "two.jpg").Tags.People);
+    }
 }
 
 public class ThumbnailCacheTests : IDisposable

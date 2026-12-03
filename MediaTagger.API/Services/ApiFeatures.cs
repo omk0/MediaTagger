@@ -15,6 +15,12 @@ public static class ApiFeatures
     public const string FaceRejections = "face-rejections";
     /// <summary>A full or a closer rescan: <c>kind</c> on <c>/api/faces/scan</c>, and <c>/api/faces/plan</c>.</summary>
     public const string FaceRescan = "face-rescan";
+    /// <summary>
+    /// The favorite mark: <c>PUT /api/media/favorite</c>, <c>favorite</c> in the tags and in a
+    /// search, and <c>favorites</c> in the library counts. An older API has no such route, and
+    /// ignores the field in a search, which would then return every file.
+    /// </summary>
+    public const string Favorites = "favorites";
 
-    public static readonly string[] All = { Recaps, UnnamedFaces, GroupRules, FaceRejections, FaceRescan };
+    public static readonly string[] All = { Recaps, UnnamedFaces, GroupRules, FaceRejections, FaceRescan, Favorites };
 }

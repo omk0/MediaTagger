@@ -2,7 +2,7 @@ import React, { useState, useEffect, useCallback, useMemo } from 'react'
 import {
   Box, CssBaseline, ThemeProvider, createTheme, LinearProgress,
   Typography, Tabs, Tab, Divider, Button, TextField,
-  Menu, MenuItem, Tooltip, IconButton, Chip, Drawer, useMediaQuery
+  Menu, MenuItem, Tooltip, IconButton, Chip, Drawer, Snackbar, useMediaQuery
 } from '@mui/material'
 import MenuIcon from '@mui/icons-material/Menu'
 import FolderIcon from '@mui/icons-material/Folder'
@@ -36,9 +36,11 @@ import { GroupRulesDialog } from './components/GroupRulesDialog'
 import {
   mediaApi, settingsApi, facesApi, apiIsLocal, apiIsOpen, AppSettings, ScanProgress, RenameResponse,
   MediaFile, FileTags, FolderNode, AllTagsResponse, SearchRequest, BulkTagsRequest, SortByDateResponse,
-  checkServer, unlockServer, onAccessDenied, readAccessKey
+  checkServer, unlockServer, onAccessDenied, readAccessKey, FEATURES
 } from './api/client'
 import { remoteHides } from './remoteUi'
+import { useFeature } from './useFeature'
+import { describeApiError } from './utils/apiErrors'
 import { sortFiles, groupFiles, SortField, SortDir, GroupField } from './utils/mediaOrder'
 import { useElectron } from './hooks/useElectron'
 
@@ -165,6 +167,8 @@ export default function App() {
   const [loadingFiles, setLoadingFiles] = useState(false)
   const [tab, setTab] = useState(0) // 0=gallery 1=library 2=map 3=faces 4=places
   const [isSearching, setIsSearching] = useState(false)
+  // The search on screen asks for favorites, so the count above the grid can say so.
+  const [searchFavorites, setSearchFavorites] = useState(false)
   const [recentAnchor, setRecentAnchor] = useState<null | HTMLElement>(null)
   const [settingsOpen, setSettingsOpen] = useState(false)
   const [renameTarget, setRenameTarget] = useState<RenameTarget | null>(null)
@@ -192,6 +196,11 @@ export default function App() {
   const [keyDraft, setKeyDraft] = useState('')
   const [keyError, setKeyError] = useState('')
   const [connectAttempt, setConnectAttempt] = useState(0)
+  // Hearts and the favorites filter only where the API keeps the mark; an older one
+  // would drop it and answer a favorites search with every file.
+  const favorites = useFeature(FEATURES.favorites) === true
+  // Why the last favorite change did not stick.
+  const [favoriteError, setFavoriteError] = useState('')
 
   // Only poll while a load is in flight. The first scan of a large library reads
   // metadata from every file and takes seconds; cached ones finish before the first
@@ -500,6 +509,7 @@ export default function App() {
     if (!req) { setIsSearching(false); loadFiles(currentFolder); return }
     setLoadingFiles(true)
     setIsSearching(true)
+    setSearchFavorites(!!req.favorite)
     try {
       const res = await mediaApi.search({ ...req, rootPath: rootPath || currentFolder })
       setFiles(res.data)
@@ -556,11 +566,43 @@ export default function App() {
 
   // A tag chip saved itself. Patch what is already loaded rather than reloading the
   // folder — loadFiles clears the selection, which would close the panel mid-edit.
+  // The favorite mark is the server's own (a tags write keeps it), so the panel's copy
+  // of it, which may be older than a heart clicked since, is not taken.
   const handleTagsAutoSaved = useCallback((filePath: string, updated: FileTags) => {
-    setFiles(prev => prev.map(f => (f.filePath === filePath ? { ...f, tags: updated } : f)))
+    setFiles(prev => prev.map(f => (f.filePath === filePath
+      ? { ...f, tags: { ...updated, favorite: f.tags.favorite } }
+      : f)))
     rememberTags(updated)
     markTagsChanged()
   }, [rememberTags, markTagsChanged])
+
+  /** Puts the mark on what is loaded and on the open viewer, without asking the server. */
+  const patchFavorite = useCallback((paths: string[], favorite: boolean) => {
+    const touched = new Set(paths)
+    const mark = (f: MediaFile) => (touched.has(f.filePath) && !!f.tags.favorite !== favorite
+      ? { ...f, tags: { ...f.tags, favorite } }
+      : f)
+    setFiles(prev => prev.map(mark))
+    setLightboxFile(prev => (prev ? mark(prev) : prev))
+  }, [])
+
+  // The heart answers at once; a write that fails puts it back and says why. A file
+  // taken out of the favorites stays in a favorites search until the next one, so a
+  // click by mistake can be undone where it happened.
+  const handleFavorite = useCallback(async (paths: string[], favorite: boolean) => {
+    if (!paths.length) return
+    patchFavorite(paths, favorite)
+    try {
+      await mediaApi.setFavorite(paths, favorite)
+      markTagsChanged()
+    } catch (e) {
+      patchFavorite(paths, !favorite)
+      setFavoriteError(describeApiError(e, 'Не вдалося змінити «Улюблені»'))
+    }
+  }, [patchFavorite, markTagsChanged])
+  const toggleFavorite = useCallback(
+    (file: MediaFile) => { void handleFavorite([file.filePath], !file.tags.favorite) },
+    [handleFavorite])
 
   const handleLibraryFilter = (req: SearchRequest) => {
     setTab(0)
@@ -592,7 +634,7 @@ export default function App() {
   }, [markTagsChanged])
 
   const isDefault = !!rootPath && folderKey(settings.defaultFolder) === folderKey(rootPath)
-  const searchBar = <SearchBar allTags={allTags} roots={libraryRoots} onSearch={handleSearch} />
+  const searchBar = <SearchBar allTags={allTags} roots={libraryRoots} onSearch={handleSearch} favorites={favorites} />
 
   if (access !== 'ready') {
     return (
@@ -827,7 +869,9 @@ export default function App() {
                 {currentFolder && (
                   <Typography variant="caption" color="text.secondary"
                     sx={{ px: 2, pt: 1, display: 'block', flexShrink: 0 }}>
-                    {isSearching ? `Результати пошуку: ${files.length} файлів` : currentFolder}
+                    {isSearching
+                      ? `${searchFavorites ? 'Улюблені · ' : ''}Результати пошуку: ${files.length} файлів`
+                      : currentFolder}
                   </Typography>
                 )}
                 <MediaGallery
@@ -844,6 +888,7 @@ export default function App() {
                   onDelete={file => setDeleteRequest([file])}
                   onRename={file => setRenameTarget({ path: file.filePath, name: file.fileName, kind: 'file' })}
                   onMove={file => setMoveTarget({ path: file.filePath, name: file.fileName, kind: 'file' })}
+                  onToggleFavorite={favorites ? toggleFavorite : undefined}
                 />
               </Box>
 
@@ -897,6 +942,7 @@ export default function App() {
               defaultPhotographer={settings.defaultPhotographer ?? ''}
               onDelete={setDeleteRequest}
               onView={setLightboxFile}
+              onFavorite={favorites ? handleFavorite : undefined}
             />
           </Box>
         </Box>
@@ -914,9 +960,14 @@ export default function App() {
         onDelete={f => setDeleteRequest([f])}
         onRename={f => setRenameTarget({ path: f.filePath, name: f.fileName, kind: 'file' })}
         onMove={f => setMoveTarget({ path: f.filePath, name: f.fileName, kind: 'file' })}
+        onToggleFavorite={favorites ? toggleFavorite : undefined}
         closeOnOutsideClick={!!settings.closeViewerOnOutsideClick}
         paused={!!deleteRequest || !!renameTarget || !!moveTarget || !!sortFolder}
       />
+
+      {/* Above the viewer, where a heart may have been clicked */}
+      <Snackbar open={!!favoriteError} autoHideDuration={4000} onClose={() => setFavoriteError('')}
+        message={favoriteError} sx={{ zIndex: 1400 }} />
 
       <DeleteFilesDialog files={deleteRequest} onCancel={() => setDeleteRequest(null)} onDeleted={handleDeleted} />
 

@@ -5,7 +5,10 @@ export const FEATURES = {
   groupRules: 'group-rules',
   faceRejections: 'face-rejections',
   // An older API takes a scan with any kind and quietly looks for new photos only.
-  faceRescan: 'face-rescan'
+  faceRescan: 'face-rescan',
+  // An older API ignores `favorite` in a search and would return every file, so the
+  // hearts and the filter are hidden there rather than shown and wrong.
+  favorites: 'favorites'
 } as const
 
 export type FeatureId = typeof FEATURES[keyof typeof FEATURES]
@@ -19,7 +22,8 @@ export const FEATURE_ROUTES: { feature: FeatureId; path: string }[] = [
   { feature: FEATURES.groupRules, path: '/group-rules' },
   { feature: FEATURES.faceRejections, path: '/faces/rejections' },
   { feature: FEATURES.faceRejections, path: '/faces/unreject' },
-  { feature: FEATURES.faceRescan, path: '/faces/plan' }
+  { feature: FEATURES.faceRescan, path: '/faces/plan' },
+  { feature: FEATURES.favorites, path: '/media/favorite' }
 ]
 
 /** What a tag write did; ruleGroups lists, by file path, the groups the group rules added on top. */

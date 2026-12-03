@@ -91,6 +91,32 @@ public class GroupRulesTests
     }
 
     [Fact]
+    public void A_favorite_mark_does_not_run_the_rules()
+    {
+        var root = TempFolder();
+        try
+        {
+            var rules = Open(root);
+            rules.Save(new[] { new GroupRule { Group = "Сім'я", People = new() { "Мама" } } });
+            var tags = new TagsService(rules);
+            var photo = Path.Combine(root, "a.jpg");
+            tags.UpdateFileTags(photo, new FileTags { People = new() { "Мама" } });
+            // The group taken off by hand.
+            tags.UpdateFileTags(photo, new FileTags { People = new() { "Мама" } });
+            Assert.Empty(tags.GetFileTags(photo).Groups);
+
+            var result = tags.SetFavorite(new[] { photo }, true);
+
+            Assert.Empty(result.RuleGroups);
+            Assert.Empty(tags.GetFileTags(photo).Groups);
+            Assert.False(GroupRulesService.InputsChanged(
+                new FileTags { People = new() { "Мама" } },
+                new FileTags { People = new() { "Мама" }, Favorite = true }));
+        }
+        finally { Directory.Delete(root, recursive: true); }
+    }
+
+    [Fact]
     public void Bulk_tags_report_the_groups_rules_added_and_skip_disabled_rules()
     {
         var root = TempFolder();

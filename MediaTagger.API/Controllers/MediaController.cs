@@ -58,6 +58,15 @@ public class MediaController : ControllerBase
         return Ok(_tags.AddTagsToFiles(existing, request));
     }
 
+    /// <summary>Marks files as favorites, or takes the mark off; the rest of their tags stay as they are.</summary>
+    [HttpPut("favorite")]
+    public ActionResult<TagsWriteResult> SetFavorite([FromBody] FavoriteRequest request)
+    {
+        var existing = request.FilePaths.Where(System.IO.File.Exists).ToList();
+        if (existing.Count == 0) return BadRequest("None of the files exist");
+        return Ok(_tags.SetFavorite(existing, request.Favorite));
+    }
+
     /// <summary>How far the running scan has got, for the indexing bar.</summary>
     [HttpGet("scan-progress")]
     public ActionResult<ScanProgressSnapshot> GetScanProgress() => Ok(_progress.Snapshot());

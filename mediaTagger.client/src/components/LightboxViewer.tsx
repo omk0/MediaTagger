@@ -22,6 +22,7 @@ import DriveFileMoveIcon from '@mui/icons-material/DriveFileMove'
 import { MediaFile, apiIsLocal, mediaApi, needsViewerRendition, THUMB_SIZE, THUMB_SIZE_SMALL, VIEWER_SIZE } from '../api/client'
 import { remoteHides } from '../remoteUi'
 import { Thumbnail } from './Thumbnail'
+import { FavoriteButton } from './FavoriteButton'
 import { useElectron } from '../hooks/useElectron'
 import { usePhoneLayout } from '../hooks/usePhoneLayout'
 
@@ -52,6 +53,8 @@ interface Props {
   onRename?: (file: MediaFile) => void
   /** Asks which folder to move the file into. */
   onMove?: (file: MediaFile) => void
+  /** Marks the open file as a favorite or takes the mark off; no heart without it. */
+  onToggleFavorite?: (file: MediaFile) => void
   /** A click beside the picture closes the viewer. */
   closeOnOutsideClick?: boolean
   /** Take the whole screen while this photo is open. */
@@ -87,7 +90,7 @@ function viewerSrc(file: MediaFile, original: boolean): string {
 
 export function LightboxViewer({
   file, files, onClose, onNavigate, onOpenTags, contextLabel, onShowInApp, onDelete, onRename, onMove,
-  closeOnOutsideClick, fullscreen, copyPhoto = true, paused
+  onToggleFavorite, closeOnOutsideClick, fullscreen, copyPhoto = true, paused
 }: Props) {
   const { revealInExplorer, openFile, isElectron, copyPhoto: copyPhotoToClipboard } = useElectron()
   const canReveal = !remoteHides('reveal-in-explorer', apiIsLocal)
@@ -396,6 +399,10 @@ export function LightboxViewer({
                   <PhotoLibraryIcon fontSize="small" />
                 </IconButton>
               </Tooltip>
+            )}
+
+            {onToggleFavorite && (
+              <FavoriteButton on={!!file.tags.favorite} onToggle={() => onToggleFavorite(file)} color="white" />
             )}
 
             {onRename && (

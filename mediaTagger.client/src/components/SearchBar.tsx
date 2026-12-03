@@ -1,30 +1,38 @@
 import React, { useState } from 'react'
 import {
   Box, TextField, Autocomplete, Chip, Button,
-  Popover, Stack, Typography, IconButton
+  Popover, Stack, Typography, IconButton, Tooltip
 } from '@mui/material'
 import SearchIcon from '@mui/icons-material/Search'
 import TuneIcon from '@mui/icons-material/Tune'
 import ClearIcon from '@mui/icons-material/Clear'
+import FavoriteIcon from '@mui/icons-material/Favorite'
+import FavoriteBorderIcon from '@mui/icons-material/FavoriteBorder'
 import { SearchRequest } from '../api/client'
+import { FAVORITE_COLOR } from './FavoriteButton'
 
 interface Props {
   allTags: { people: string[]; groups: string[]; albums: string[] }
   roots: string[]
   onSearch: (req: SearchRequest | null) => void
+  /** The API keeps favorites, so it can be asked for them alone. */
+  favorites?: boolean
 }
 
-export function SearchBar({ allTags, roots, onSearch }: Props) {
+export function SearchBar({ allTags, roots, onSearch, favorites = false }: Props) {
   const [query, setQuery] = useState('')
   const [filterAnchor, setFilterAnchor] = useState<null | HTMLElement>(null)
   const [filterPeople, setFilterPeople] = useState<string[]>([])
   const [filterAlbums, setFilterAlbums] = useState<string[]>([])
   const [filterGroups, setFilterGroups] = useState<string[]>([])
+  const [onlyFavorites, setOnlyFavorites] = useState(false)
+  // Asked for only where the API would honour it; an older one would return everything.
+  const favoritesOnly = favorites && onlyFavorites
 
   const hasFilters = filterPeople.length > 0 || filterAlbums.length > 0 || filterGroups.length > 0
 
-  const handleSearch = () => {
-    if (!query && !hasFilters) {
+  const handleSearch = (withFavorites = favoritesOnly) => {
+    if (!query && !hasFilters && !withFavorites) {
       onSearch(null)
       return
     }
@@ -33,9 +41,17 @@ export function SearchBar({ allTags, roots, onSearch }: Props) {
       people: filterPeople.length ? filterPeople : undefined,
       albums: filterAlbums.length ? filterAlbums : undefined,
       groups: filterGroups.length ? filterGroups : undefined,
+      favorite: withFavorites || undefined,
       rootPath: roots[0] ?? '',
       rootPaths: roots
     })
+  }
+
+  // A switch, so it takes effect when flipped, with whatever else is typed or picked.
+  const toggleFavorites = () => {
+    const next = !favoritesOnly
+    setOnlyFavorites(next)
+    handleSearch(next)
   }
 
   const handleClear = () => {
@@ -43,6 +59,7 @@ export function SearchBar({ allTags, roots, onSearch }: Props) {
     setFilterPeople([])
     setFilterAlbums([])
     setFilterGroups([])
+    setOnlyFavorites(false)
     onSearch(null)
   }
 
@@ -53,12 +70,21 @@ export function SearchBar({ allTags, roots, onSearch }: Props) {
         placeholder="Пошук по тегах, іменах, місцях..."
         value={query}
         onChange={e => setQuery(e.target.value)}
-        onKeyDown={e => e.key === 'Enter' && handleSearch()}
+        onKeyDown={e => { if (e.key === 'Enter') handleSearch() }}
         sx={{ flex: 1 }}
         InputProps={{
           startAdornment: <SearchIcon fontSize="small" sx={{ mr: 0.5, color: 'text.secondary' }} />
         }}
       />
+
+      {favorites && (
+        <Tooltip title={favoritesOnly ? 'Показати всі, не лише улюблені' : 'Лише улюблені'}>
+          <IconButton size="small" onClick={toggleFavorites} aria-pressed={favoritesOnly}
+            aria-label="Лише улюблені" sx={{ color: favoritesOnly ? FAVORITE_COLOR : undefined }}>
+            {favoritesOnly ? <FavoriteIcon fontSize="small" /> : <FavoriteBorderIcon fontSize="small" />}
+          </IconButton>
+        </Tooltip>
+      )}
 
       <IconButton
         size="small"
@@ -74,9 +100,9 @@ export function SearchBar({ allTags, roots, onSearch }: Props) {
         )}
       </IconButton>
 
-      <Button variant="contained" size="small" onClick={handleSearch}>Знайти</Button>
+      <Button variant="contained" size="small" onClick={() => handleSearch()}>Знайти</Button>
 
-      {(query || hasFilters) && (
+      {(query || hasFilters || favoritesOnly) && (
         <IconButton size="small" onClick={handleClear}>
           <ClearIcon fontSize="small" />
         </IconButton>
