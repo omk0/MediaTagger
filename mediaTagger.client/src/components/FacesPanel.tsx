@@ -80,6 +80,8 @@ interface Props {
   doubleClickFullscreen?: boolean
   closeViewerOnOutsideClick?: boolean
   copyPhoto?: boolean
+  /** Opens the photo's folder in the gallery, with the photo in view. */
+  onShowInApp?: (file: MediaFile) => void
 }
 
 function faceFile(item: FaceSuggestion): MediaFile {
@@ -293,7 +295,7 @@ function ScanConfirmDialog({ kind, plan, onCancel, onStart }: {
 
 export function FacesPanel({
   roots, refreshKey, active, onTagsAdded, doubleClickFullscreen = true,
-  closeViewerOnOutsideClick, copyPhoto
+  closeViewerOnOutsideClick, copyPhoto, onShowInApp
 }: Props) {
   const [status, setStatus] = useState<FaceScanStatus | null>(null)
   const [data, setData] = useState<FaceSuggestionsResponse | null>(null)
@@ -770,6 +772,7 @@ export function FacesPanel({
         onClose={() => setOpenFile(null)}
         onNavigate={setOpenFile}
         onOpenTags={() => setOpenFile(null)}
+        onShowInApp={onShowInApp}
         fullscreen={openFullscreen}
         closeOnOutsideClick={closeViewerOnOutsideClick}
         copyPhoto={copyPhoto}

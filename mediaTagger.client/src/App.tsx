@@ -181,6 +181,10 @@ export default function App() {
   const [isSearching, setIsSearching] = useState(false)
   // The search on screen asks for favorites, so the count above the grid can say so.
   const [searchFavorites, setSearchFavorites] = useState(false)
+  // Bumped to empty the search bar when the gallery leaves a search for a folder.
+  const [searchBarKey, setSearchBarKey] = useState(0)
+  // A file the gallery should scroll to and point out once it is listed.
+  const [reveal, setReveal] = useState<{ path: string; at: number } | null>(null)
   const [recentAnchor, setRecentAnchor] = useState<null | HTMLElement>(null)
   const [settingsOpen, setSettingsOpen] = useState(false)
   const [renameTarget, setRenameTarget] = useState<RenameTarget | null>(null)
@@ -507,15 +511,31 @@ export default function App() {
     return () => window.removeEventListener('keydown', onKey)
   }, [tab, lightboxFile, settingsOpen, rulesOpen, deleteRequest, selection])
 
-  // Called from map lightbox "show in app" button
-  const handleShowInApp = useCallback((file: MediaFile) => {
+  // "Показати в галереї" from the map, faces, memories or a search: the photo's own
+  // folder opens in the gallery, scrolled to it. On a desktop it is selected too, so its
+  // tags are beside it; on a phone the panel would cover the gallery, so it is only shown.
+  const handleShowInApp = useCallback(async (file: MediaFile) => {
     const folder = file.filePath.replace(/[\/\\][^\/\\]+$/, '')
+    // A photo from another library folder brings that folder's tree along.
+    const root = libraryRoots.find(r =>
+      folderKey(folder) === folderKey(r) || folderKey(folder).startsWith(folderKey(r) + '\\'))
+    if (root && folderKey(root) !== folderKey(rootPath)) {
+      setRootPath(root)
+      loadFolderTree(root).catch(() => {})
+    }
     setCurrentFolder(folder)
-    loadFiles(folder)
     setTab(0)
-    // Select the file after files load
-    setTimeout(() => setSelectedPaths([file.filePath]), 300)
-  }, [loadFiles])
+    setLightboxFile(null)
+    // What is typed there describes the search being left, not the folder.
+    setSearchBarKey(k => k + 1)
+    try {
+      await loadFiles(folder)
+    } catch {
+      return
+    }
+    if (!phone) setSelectedPaths([file.filePath])
+    setReveal({ path: file.filePath, at: Date.now() })
+  }, [libraryRoots, rootPath, loadFolderTree, loadFiles, phone])
 
   const handleSearch = async (req: SearchRequest | null) => {
     if (!req) { setIsSearching(false); loadFiles(currentFolder); return }
@@ -646,7 +666,8 @@ export default function App() {
   }, [markTagsChanged])
 
   const isDefault = !!rootPath && folderKey(settings.defaultFolder) === folderKey(rootPath)
-  const searchBar = <SearchBar allTags={allTags} roots={libraryRoots} onSearch={handleSearch} favorites={favorites} />
+  const searchBar = <SearchBar key={searchBarKey} allTags={allTags} roots={libraryRoots} onSearch={handleSearch}
+    favorites={favorites} />
 
   if (access !== 'ready') {
     return (
@@ -901,6 +922,9 @@ export default function App() {
                   onRename={file => setRenameTarget({ path: file.filePath, name: file.fileName, kind: 'file' })}
                   onMove={file => setMoveTarget({ path: file.filePath, name: file.fileName, kind: 'file' })}
                   onToggleFavorite={favorites ? toggleFavorite : undefined}
+                  // Search results come from many folders; each can be shown in its own.
+                  onShowInFolder={isSearching ? handleShowInApp : undefined}
+                  reveal={reveal}
                 />
               </Box>
 
@@ -922,7 +946,7 @@ export default function App() {
               {/* Faces — suggestions learned from the people already tagged */}
               <Box sx={{ display: tab === 3 ? 'block' : 'none', height: '100%' }}>
                 <FacesPanel roots={libraryRoots} refreshKey={tagsVersion}
-                  active={tab === 3} onTagsAdded={handleTagsSaved}
+                  active={tab === 3} onTagsAdded={handleTagsSaved} onShowInApp={handleShowInApp}
                   doubleClickFullscreen={settings.doubleClickFullscreen !== false}
                   closeViewerOnOutsideClick={!!settings.closeViewerOnOutsideClick}
                   copyPhoto={settings.copyPhotoOnCtrlC !== false} />
@@ -935,7 +959,7 @@ export default function App() {
               </Box>
 
               <Box sx={{ display: tab === 5 ? 'block' : 'none', height: '100%' }}>
-                <RecapsPanel roots={libraryRoots} active={tab === 5}
+                <RecapsPanel roots={libraryRoots} active={tab === 5} onShowInApp={handleShowInApp}
                   closeViewerOnOutsideClick={!!settings.closeViewerOnOutsideClick}
                   copyPhoto={settings.copyPhotoOnCtrlC !== false} />
               </Box>
@@ -973,6 +997,8 @@ export default function App() {
         onRename={f => setRenameTarget({ path: f.filePath, name: f.fileName, kind: 'file' })}
         onMove={f => setMoveTarget({ path: f.filePath, name: f.fileName, kind: 'file' })}
         onToggleFavorite={favorites ? toggleFavorite : undefined}
+        // In a folder the photo is in the gallery already.
+        onShowInApp={isSearching ? handleShowInApp : undefined}
         closeOnOutsideClick={!!settings.closeViewerOnOutsideClick}
         paused={!!deleteRequest || !!renameTarget || !!moveTarget || !!sortFolder}
       />

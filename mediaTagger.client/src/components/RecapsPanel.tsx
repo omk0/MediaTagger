@@ -11,6 +11,8 @@ interface Props {
   active: boolean
   closeViewerOnOutsideClick?: boolean
   copyPhoto?: boolean
+  /** Opens the photo's folder in the gallery, with the photo in view. */
+  onShowInApp?: (file: MediaFile) => void
 }
 
 function asFile(item: RecapItem): MediaFile {
@@ -22,7 +24,7 @@ function asFile(item: RecapItem): MediaFile {
 }
 
 /** Memories from capture dates. Nothing is asked for until the tab is open. */
-export function RecapsPanel({ roots, active, closeViewerOnOutsideClick, copyPhoto }: Props) {
+export function RecapsPanel({ roots, active, closeViewerOnOutsideClick, copyPhoto, onShowInApp }: Props) {
   const [groups, setGroups] = useState<RecapGroup[] | null>(null)
   const [unsupported, setUnsupported] = useState(false)
   const [failed, setFailed] = useState(false)
@@ -100,6 +102,7 @@ export function RecapsPanel({ roots, active, closeViewerOnOutsideClick, copyPhot
         onClose={() => setOpen(null)}
         onNavigate={file => setOpen(prev => prev ? { ...prev, file } : null)}
         onOpenTags={() => setOpen(null)}
+        onShowInApp={onShowInApp}
         closeOnOutsideClick={closeViewerOnOutsideClick}
         copyPhoto={copyPhoto}
       />

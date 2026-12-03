@@ -45,7 +45,7 @@ interface Props {
   onOpenTags: (file: MediaFile) => void
   // Optional: label shown above filmstrip (e.g. "Поруч на мапі")
   contextLabel?: string
-  // Navigate to file in gallery tab
+  /** Opens the file's folder in the gallery with the file in view; left out where it is there already. */
   onShowInApp?: (file: MediaFile) => void
   /** Asks to delete the file from disk; left out where the viewer cannot follow a delete. */
   onDelete?: (file: MediaFile) => void
@@ -289,7 +289,8 @@ export function LightboxViewer({
           {/* Top bar */}
           <Box sx={{
             position: 'absolute', top: 0, left: 0, right: 0, zIndex: 10,
-            display: 'flex', alignItems: 'center', gap: 1, p: 1.5,
+            // A phone's bar holds up to nine buttons; tighter spacing keeps them on one line.
+            display: 'flex', alignItems: 'center', gap: phone ? 0.25 : 1, p: phone ? 1 : 1.5,
             flexWrap: phone ? 'wrap' : undefined,
             background: 'linear-gradient(rgba(0,0,0,0.75), transparent)'
           }}>
@@ -391,9 +392,9 @@ export function LightboxViewer({
               </Tooltip>
             )}
 
-            {/* Show in app gallery */}
+            {/* The photo among its neighbours, in its own folder */}
             {onShowInApp && (
-              <Tooltip title="Показати у застосунку (галерея)">
+              <Tooltip title="Показати в галереї">
                 <IconButton size="small" onClick={() => { onShowInApp(file); onClose() }}
                   sx={{ color: 'white' }}>
                   <PhotoLibraryIcon fontSize="small" />

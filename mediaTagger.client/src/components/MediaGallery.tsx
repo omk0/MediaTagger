@@ -1,4 +1,4 @@
-import React, { memo, useCallback, useLayoutEffect, useMemo, useRef, useState } from 'react'
+import React, { memo, useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react'
 import {
   Box, Typography, Chip,
   Skeleton, IconButton, Menu, MenuItem, Select,
@@ -19,6 +19,7 @@ import DriveFileRenameOutlineIcon from '@mui/icons-material/DriveFileRenameOutli
 import DriveFileMoveIcon from '@mui/icons-material/DriveFileMove'
 import FavoriteIcon from '@mui/icons-material/Favorite'
 import FavoriteBorderIcon from '@mui/icons-material/FavoriteBorder'
+import PhotoLibraryIcon from '@mui/icons-material/PhotoLibrary'
 import { MediaFile, apiIsLocal, mediaApi, THUMB_SIZE } from '../api/client'
 import { remoteHides } from '../remoteUi'
 import { FileGroup, GroupField, SortDir, SortField } from '../utils/mediaOrder'
@@ -43,6 +44,8 @@ const GROUP_HEADER_HEIGHT = 48
 const OVERSCAN_ROWS = 3
 // Matches the size the main process shrinks drag icons to.
 const DRAG_ICON_SIZE = 64
+// How long a tile the gallery was asked to show stays outlined.
+const REVEAL_MS = 1800
 
 interface Props {
   /** Already sorted and grouped — the order here is the order on screen. */
@@ -67,6 +70,10 @@ interface Props {
   onMove: (file: MediaFile) => void
   /** Marks the file as a favorite or takes the mark off. Without it the tiles show no heart. */
   onToggleFavorite?: (file: MediaFile) => void
+  /** Opens the file's own folder with it in view; offered while the grid shows search results. */
+  onShowInFolder?: (file: MediaFile) => void
+  /** Scroll to this file once it is listed and outline it for a moment. A new `at` asks again. */
+  reveal?: { path: string; at: number } | null
 }
 
 /**
@@ -134,6 +141,8 @@ const TileRoot = styled('div')(({ theme }) => ({
     '& .fav-btn': { pointerEvents: 'none' }
   },
   '&[data-selected="true"]': { outlineColor: theme.palette.primary.main },
+  // Brighter than a selection, and drawn last so it wins over one; it fades when dropped.
+  '&[data-revealed="true"]': { outlineColor: theme.palette.warning.main, outlineWidth: 3 },
   '&[data-dragging="true"]': { opacity: 0.5 }
 }))
 
@@ -146,17 +155,19 @@ interface TileProps {
   onDragStart: (e: React.DragEvent, file: MediaFile) => void
   onMenu: (e: React.MouseEvent<HTMLElement>, file: MediaFile) => void
   onFavorite?: (file: MediaFile) => void
+  revealed: boolean
   canDrag: boolean
 }
 
 // Memoised so that selecting one photo re-renders that tile, not the whole screen.
-const Tile = memo(function Tile({ file, selected, dragging, onClick, onDoubleClick, onDragStart, onMenu, onFavorite, canDrag }: TileProps) {
+const Tile = memo(function Tile({ file, selected, dragging, onClick, onDoubleClick, onDragStart, onMenu, onFavorite, revealed, canDrag }: TileProps) {
   const labels = file.tags.people.length > 0 ? file.tags.people : file.tags.albums
   const favorite = !!file.tags.favorite
   return (
     <TileRoot
       draggable={canDrag}
       data-selected={selected}
+      data-revealed={revealed}
       data-dragging={dragging}
       onDragStart={e => { if (canDrag) onDragStart(e, file) }}
       onClick={e => onClick(e, file)}
@@ -254,7 +265,8 @@ const Tile = memo(function Tile({ file, selected, dragging, onClick, onDoubleCli
 export function MediaGallery({
   groups, orderedFiles, loading, recursive, onRecursiveChange,
   sortField, sortDir, groupBy, onSortField, onSortDir, onGroupBy,
-  selectedPaths, onSelectionChange, onDoubleClick, onDelete, onRename, onMove, onToggleFavorite
+  selectedPaths, onSelectionChange, onDoubleClick, onDelete, onRename, onMove, onToggleFavorite,
+  onShowInFolder, reveal
 }: Props) {
   const { startNativeDrag, isElectron, revealInExplorer, openFile } = useElectron()
   const canDrag = !remoteHides('native-drag', apiIsLocal)
@@ -305,6 +317,25 @@ export function MediaGallery({
   // Row heights follow the window width and the grouping, so cached positions
   // have to be thrown away when either changes.
   useLayoutEffect(() => { virtualizer.measure() }, [virtualizer, rows, tileHeight])
+
+  // A file asked for from elsewhere is scrolled to once its folder is listed, the
+  // scroller is back (loading swaps it for skeletons) and the grid knows its width —
+  // before that, its row is not where it will end up.
+  const [revealedPath, setRevealedPath] = useState<string | null>(null)
+  const revealHandled = useRef<number | null>(null)
+  useEffect(() => {
+    if (!reveal || revealHandled.current === reveal.at || loading || !scroller || width === 0) return
+    const index = rows.findIndex(row => row.kind === 'tiles' && row.files.some(f => f.filePath === reveal.path))
+    if (index === -1) return
+    revealHandled.current = reveal.at
+    virtualizer.scrollToIndex(index, { align: 'center' })
+    setRevealedPath(reveal.path)
+  }, [reveal, rows, loading, scroller, width, virtualizer])
+  useEffect(() => {
+    if (!revealedPath) return
+    const timer = setTimeout(() => setRevealedPath(null), REVEAL_MS)
+    return () => clearTimeout(timer)
+  }, [revealedPath])
 
   // The tile callbacks below must keep their identity or every tile re-renders, so
   // they read whatever is current from here instead of closing over it.
@@ -464,6 +495,7 @@ export function MediaGallery({
                         onDragStart={handleDragStart}
                         onMenu={handleMenuOpen}
                         onFavorite={onToggleFavorite}
+                        revealed={revealedPath === file.filePath}
                         canDrag={canDrag}
                       />
                     ))}
@@ -492,6 +524,11 @@ export function MediaGallery({
         {canOpenFile && (
           <MenuItem onClick={() => menuAnchor && openFile?.(menuAnchor.file.filePath)}>
             <OpenInNewIcon fontSize="small" sx={{ mr: 1 }} /> Відкрити
+          </MenuItem>
+        )}
+        {onShowInFolder && (
+          <MenuItem onClick={() => { if (menuAnchor) onShowInFolder(menuAnchor.file) }}>
+            <PhotoLibraryIcon fontSize="small" sx={{ mr: 1 }} /> Показати в галереї
           </MenuItem>
         )}
         {canReveal && (
