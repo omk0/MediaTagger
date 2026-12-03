@@ -77,6 +77,7 @@ const VIEWS = [
 ]
 
 const MAX_RECENT = 8
+const NO_FILES: MediaFile[] = []
 // Often enough to look live, rare enough to stay out of the scan's way.
 const SCAN_POLL_MS = 300
 
@@ -217,6 +218,8 @@ export default function App() {
   const favorites = useFeature(FEATURES.favorites) === true
   // Why the last favorite change did not stick.
   const [favoriteError, setFavoriteError] = useState('')
+  // People copied in a tags panel, to paste onto the next photos: beside the gallery or in the viewer.
+  const [copiedPeople, setCopiedPeople] = useState<string[]>([])
 
   // Only poll while a load is in flight. The first scan of a large library reads
   // metadata from every file and takes seconds; cached ones finish before the first
@@ -240,6 +243,12 @@ export default function App() {
     const chosen = new Set(selectedPaths)
     return files.filter(f => chosen.has(f.filePath))
   }, [files, selectedPaths])
+
+  // The open photo as the list has it now. Tags saved in the viewer's sidebar patch the
+  // list, and the viewer's chips and the sidebar, coming back to a photo, must see them.
+  const viewerFile = useMemo(
+    () => (lightboxFile ? files.find(f => f.filePath === lightboxFile.filePath) ?? lightboxFile : null),
+    [files, lightboxFile])
 
   // The order on screen. It lives here rather than in the gallery because the
   // lightbox has to step through photos in the same order the grid shows them.
@@ -966,7 +975,10 @@ export default function App() {
             </Box>
 
             <TagsSidePanel
-              selection={selection}
+              // Under the viewer the panel lets go of its file. The viewer's sidebar may
+              // change the tags meanwhile; coming back, the panel reads them afresh rather
+              // than keep its older copy, whose next save would undo those changes.
+              selection={lightboxFile ? NO_FILES : selection}
               docked={!compact}
               // The gallery keeps it open with nothing selected; the other tabs only for a selection.
               open={selection.length > 0 || (!compact && tab === 0)}
@@ -979,6 +991,8 @@ export default function App() {
               onDelete={setDeleteRequest}
               onView={setLightboxFile}
               onFavorite={favorites ? handleFavorite : undefined}
+              copiedPeople={copiedPeople}
+              onCopyPeople={setCopiedPeople}
             />
           </Box>
         </Box>
@@ -986,13 +1000,30 @@ export default function App() {
 
       {/* Lightbox */}
       <LightboxViewer
-        file={lightboxFile}
+        file={viewerFile}
         files={orderedFiles}
         onClose={() => { setLightboxFile(null); setLightboxFullscreen(false) }}
         fullscreen={lightboxFullscreen}
         copyPhoto={settings.copyPhotoOnCtrlC !== false}
         onNavigate={setLightboxFile}
-        onOpenTags={f => { setSelectedPaths([f.filePath]); setLightboxFile(null) }}
+        // The same panel as beside the gallery, for the photo on screen.
+        renderInfo={(f, hide) => (
+          <TagsSidePanel
+            selection={[f]}
+            docked
+            open
+            onClose={hide}
+            onSaved={handleTagsSaved}
+            onAutoSaved={handleTagsAutoSaved}
+            allTags={allTags}
+            roots={libraryRoots}
+            defaultPhotographer={settings.defaultPhotographer ?? ''}
+            onDelete={setDeleteRequest}
+            onFavorite={favorites ? handleFavorite : undefined}
+            copiedPeople={copiedPeople}
+            onCopyPeople={setCopiedPeople}
+          />
+        )}
         onDelete={f => setDeleteRequest([f])}
         onRename={f => setRenameTarget({ path: f.filePath, name: f.fileName, kind: 'file' })}
         onMove={f => setMoveTarget({ path: f.filePath, name: f.fileName, kind: 'file' })}

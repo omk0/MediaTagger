@@ -40,8 +40,9 @@ interface Props {
   /** One file opens the full editor; several switch to adding tags in bulk. */
   selection: MediaFile[]
   /**
-   * A column of the layout beside the content, as on a desktop screen, rather than a
-   * drawer that slides in over it. Nothing is drawn while it is docked but not open.
+   * A column of the layout beside the content, as on a desktop screen or beside the
+   * picture in the viewer, rather than a drawer that slides in over it. On a phone the
+   * column takes the whole width. Nothing is drawn while it is docked but not open.
    */
   docked?: boolean
   /** Shown even with nothing selected; the drawer opens only for a selection. */
@@ -68,6 +69,12 @@ interface Props {
    * the other tags. Left out where the API does not keep the mark.
    */
   onFavorite?: (filePaths: string[], favorite: boolean) => void
+  /**
+   * People copied from one photo, to paste onto the next ones. Kept by the app, so the
+   * panel beside the gallery and the one in the viewer share them.
+   */
+  copiedPeople: string[]
+  onCopyPeople: (people: string[]) => void
 }
 
 type SaveState = 'idle' | 'saving' | 'saved' | 'error'
@@ -164,7 +171,7 @@ function PanelFrame({ docked, open, phone, onClose, children }: {
   if (docked) {
     if (!open) return null
     return (
-      <Box sx={{ ...frame, width: PANEL_WIDTH, flexShrink: 0, overflowY: 'auto' }}>
+      <Box sx={{ ...frame, width: phone ? '100%' : PANEL_WIDTH, flexShrink: 0, overflowY: 'auto' }}>
         {children}
       </Box>
     )
@@ -179,7 +186,7 @@ function PanelFrame({ docked, open, phone, onClose, children }: {
 
 export function TagsSidePanel({
   selection, docked = false, open = selection.length > 0, onClose, onSaved, onAutoSaved, allTags, roots,
-  defaultPhotographer, onDelete, onView, onFavorite
+  defaultPhotographer, onDelete, onView, onFavorite, copiedPeople, onCopyPeople
 }: Props) {
   const file = selection.length === 1 ? selection[0] : null
   const bulk = selection.length > 1
@@ -211,9 +218,6 @@ export function TagsSidePanel({
   const [bulkPlace, setBulkPlace] = useState('')
   const [bulkPhotographer, setBulkPhotographer] = useState('')
   const [bulkResult, setBulkResult] = useState<string | null>(null)
-  // People copied from one photo, to paste onto the next ones. The panel stays
-  // mounted, so this outlives switching between photos.
-  const [copiedPeople, setCopiedPeople] = useState<string[]>([])
   const autoSaveTimer = useRef<ReturnType<typeof setTimeout>>()
   // Holds a write that has been promised to the user but not yet sent.
   const pending = useRef<{ path: string; tags: FileTags } | null>(null)
@@ -626,7 +630,7 @@ export function TagsSidePanel({
 
             <PeopleField value={tags.people} options={allTags.people}
               onChange={people => applyTagChange({ people })}
-              copied={copiedPeople} onCopy={() => setCopiedPeople(tags.people)} />
+              copied={copiedPeople} onCopy={() => onCopyPeople(tags.people)} />
 
             <PhotoFaces
               roots={roots}
