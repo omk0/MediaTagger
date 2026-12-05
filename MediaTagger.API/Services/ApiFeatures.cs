@@ -9,6 +9,8 @@ public static class ApiFeatures
 {
     public const string Recaps = "recaps";
     public const string UnnamedFaces = "unnamed-faces";
+    public const string Backup = "backup";
+    public const string ThumbnailCache = "thumbnail-cache";
 
-    public static readonly string[] All = { Recaps, UnnamedFaces };
+    public static readonly string[] All = { Recaps, UnnamedFaces, Backup, ThumbnailCache };
 }
