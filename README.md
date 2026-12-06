@@ -194,7 +194,7 @@ npm run build
 
 ### Можливості API
 
-`GET /health` відповідає `{"ok":true,"auth":false,"features":["recaps","unnamed-faces"]}`. Поле `features` — список імен, які цей процес API вміє. Вікно бере лише перетин зі своїм списком і не викликає маршрут, якого в списку немає.
+`GET /health` відповідає `{"ok":true,"auth":false,"features":["recaps","unnamed-faces","backup","thumbnail-cache"]}`. Поле `features` — список імен, які цей процес API вміє. Вікно бере лише перетин зі своїм списком і не викликає маршрут, якого в списку немає.
 
 Старіший API відповідає на `/health` без `features`. Тоді вікно вважає, що нових можливостей немає, і замість порожнього екрана чи прихованої помилки 404 пише, що сервер їх не підтримує і його треба оновити. Сервер не чекає підтвердження від вікна: він лише публікує те, що реалізовано.
 
@@ -204,6 +204,8 @@ npm run build
 |------|-----------|
 | `recaps` | Вкладка **Спогади** і `GET /api/media/recaps` |
 | `unnamed-faces` | Кнопка **Безіменні** на вкладці Обличчя, `GET /api/faces/unnamed` і `POST /api/faces/unnamed/skip` |
+| `backup` | Розділ **Копія тегів** у налаштуваннях і `POST /api/settings/backup` |
+| `thumbnail-cache` | Розділ **Кеш мініатюр** у налаштуваннях, `GET` і `DELETE /api/settings/thumbnail-cache` |
 
 ## Запуск одною командою
 
@@ -274,7 +276,7 @@ dotnet run
 
 У PowerShell та сама змінна: `$env:MediaTagger__ListenUrl = "http://0.0.0.0:5001"`.
 
-У консолі буде рядок `Access key:`. Той самий ключ лежить у `access-key.txt` поруч із кешем. З ПК перевірте `https://<ip-nas>:5001/health` — відповідь `{"ok":true,"auth":true,"features":["recaps","unnamed-faces"]}`. Без поля `features` вікно вважає API старішим і не викликає нові маршрути. Браузер попередить про сертифікат; саме вікно програми приймає його саме.
+У консолі буде рядок `Access key:`. Той самий ключ лежить у `access-key.txt` поруч із кешем. З ПК перевірте `https://<ip-nas>:5001/health` — відповідь `{"ok":true,"auth":true,"features":["recaps","unnamed-faces","backup","thumbnail-cache"]}`. Без поля `features` вікно вважає API старішим і не викликає нові маршрути. Браузер попередить про сертифікат; саме вікно програми приймає його саме.
 
 ### ПК — вікно застосунку
 

@@ -1,7 +1,9 @@
 /** Names the API may list on `/health`. Same strings as ApiFeatures.All. */
 export const FEATURES = {
   recaps: 'recaps',
-  unnamedFaces: 'unnamed-faces'
+  unnamedFaces: 'unnamed-faces',
+  backup: 'backup',
+  thumbnailCache: 'thumbnail-cache'
 } as const
 
 export type FeatureId = typeof FEATURES[keyof typeof FEATURES]
@@ -11,7 +13,9 @@ export const FEATURE_UNSUPPORTED = 'Ця версія API не підтриму�
 /** Routes added with a feature. A 404 here means the server never offered it. */
 export const FEATURE_ROUTES: { feature: FeatureId; path: string }[] = [
   { feature: FEATURES.recaps, path: '/media/recaps' },
-  { feature: FEATURES.unnamedFaces, path: '/faces/unnamed' }
+  { feature: FEATURES.unnamedFaces, path: '/faces/unnamed' },
+  { feature: FEATURES.backup, path: '/settings/backup' },
+  { feature: FEATURES.thumbnailCache, path: '/settings/thumbnail-cache' }
 ]
 
 /**
