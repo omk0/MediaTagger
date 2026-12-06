@@ -21,6 +21,11 @@ public static class ApiFeatures
     /// ignores the field in a search, which would then return every file.
     /// </summary>
     public const string Favorites = "favorites";
+    public const string Backup = "backup";
+    public const string ThumbnailCache = "thumbnail-cache";
 
-    public static readonly string[] All = { Recaps, UnnamedFaces, GroupRules, FaceRejections, FaceRescan, Favorites };
+    public static readonly string[] All =
+    {
+        Recaps, UnnamedFaces, GroupRules, FaceRejections, FaceRescan, Favorites, Backup, ThumbnailCache
+    };
 }

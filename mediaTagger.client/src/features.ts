@@ -8,7 +8,9 @@ export const FEATURES = {
   faceRescan: 'face-rescan',
   // An older API ignores `favorite` in a search and would return every file, so the
   // hearts and the filter are hidden there rather than shown and wrong.
-  favorites: 'favorites'
+  favorites: 'favorites',
+  backup: 'backup',
+  thumbnailCache: 'thumbnail-cache'
 } as const
 
 export type FeatureId = typeof FEATURES[keyof typeof FEATURES]
@@ -23,7 +25,9 @@ export const FEATURE_ROUTES: { feature: FeatureId; path: string }[] = [
   { feature: FEATURES.faceRejections, path: '/faces/rejections' },
   { feature: FEATURES.faceRejections, path: '/faces/unreject' },
   { feature: FEATURES.faceRescan, path: '/faces/plan' },
-  { feature: FEATURES.favorites, path: '/media/favorite' }
+  { feature: FEATURES.favorites, path: '/media/favorite' },
+  { feature: FEATURES.backup, path: '/settings/backup' },
+  { feature: FEATURES.thumbnailCache, path: '/settings/thumbnail-cache' }
 ]
 
 /** What a tag write did; ruleGroups lists, by file path, the groups the group rules added on top. */

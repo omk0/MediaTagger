@@ -24,6 +24,10 @@ test('each negotiated feature has the route a 404 would hide', () => {
   assert.equal(featureForUrl('/api/faces/unreject'), FEATURES.faceRejections)
   assert.equal(featureForUrl('/api/faces/plan?rootPath=a'), FEATURES.faceRescan)
   assert.equal(featureForUrl('/api/media/favorite'), FEATURES.favorites)
+  assert.equal(featureForUrl('/settings/backup'), FEATURES.backup)
+  assert.equal(featureForUrl('/settings/thumbnail-cache'), FEATURES.thumbnailCache)
+  // Reading and saving settings is older than the list and must stay unnegotiated.
+  assert.equal(featureForUrl('/settings'), null)
   assert.equal(featureForUrl('/api/media/files'), null)
   // The search takes `favorite` too, but a search route is not the feature's own.
   assert.equal(featureForUrl('/api/media/search'), null)
