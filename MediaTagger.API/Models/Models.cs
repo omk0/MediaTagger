@@ -52,6 +52,20 @@ public class MediaFile
     public DateTime Modified { get; set; }
     public FileTags Tags { get; set; } = new();
     public ExifData? Exif { get; set; }
+    /// <summary>
+    /// The date in the file's name (IMG_20191006_142317), read only when the metadata has
+    /// none. Never written to the tags: like the modified time, it stands in for the
+    /// capture date until one is set by hand.
+    /// </summary>
+    [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
+    public DateTime? NameDate { get; set; }
+
+    /// <summary>
+    /// The date the file goes by: the capture date when it is known, else the one in its
+    /// name, else when it was last modified. The gallery sorts on the same.
+    /// </summary>
+    [JsonIgnore]
+    public DateTime Date => Tags.DateTaken ?? Exif?.DateTaken ?? NameDate ?? Modified;
 }
 
 public class FileTags

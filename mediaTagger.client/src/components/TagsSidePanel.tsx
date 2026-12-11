@@ -24,6 +24,7 @@ import { PlaceHint } from './PlaceHint'
 import { FavoriteButton, FAVORITE_COLOR } from './FavoriteButton'
 import { useElectron } from '../hooks/useElectron'
 import { describeApiError } from '../utils/apiErrors'
+import { fallbackDate } from '../utils/mediaOrder'
 import { usePhoneLayout } from '../hooks/usePhoneLayout'
 
 // Long enough that adding three tags in a row is one write, short enough that
@@ -87,6 +88,22 @@ function toDateTimeLocal(iso?: string): string {
   if (isNaN(d.getTime())) return ''
   const pad = (n: number) => String(n).padStart(2, '0')
   return `${d.getFullYear()}-${pad(d.getMonth() + 1)}-${pad(d.getDate())}T${pad(d.getHours())}:${pad(d.getMinutes())}`
+}
+
+// Says where the date in the field comes from. With no date in EXIF and none set by hand,
+// the field shows the date in the file's name, else when the file was last modified; that
+// is never saved unless edited. Only the modified time is flagged: it is a guess.
+function dateSourceNote(file: MediaFile, typed: string): { text: string; guessed: boolean } {
+  if (file.exif?.dateTaken) return { text: `EXIF: ${new Date(file.exif.dateTaken).toLocaleString()}`, guessed: false }
+  const fallback = fallbackDate(file)
+  const fromName = fallback?.from === 'name'
+  if (!typed)
+    return { text: `Порожньо — буде взято ${fromName ? 'дату з назви файлу' : 'дату змінення файлу'}`, guessed: !fromName }
+  if (!file.tags.dateTaken && fallback && typed === toDateTimeLocal(fallback.iso))
+    return fromName
+      ? { text: 'Дата з назви файлу — в EXIF дати зйомки немає', guessed: false }
+      : { text: 'Дата змінення файлу — в EXIF дати зйомки немає', guessed: true }
+  return { text: 'Вказано вручну — в EXIF дати зйомки немає', guessed: false }
 }
 
 // Reads back whatever is currently typed, so reopening the picker starts from the
@@ -239,7 +256,7 @@ export function TagsSidePanel({
           ? `${file.tags.coordinates.lat}, ${file.tags.coordinates.lng}`
           : ''
       )
-      setDateTakenStr(toDateTimeLocal(file.tags.dateTaken))
+      setDateTakenStr(toDateTimeLocal(file.tags.dateTaken ?? fallbackDate(file)?.iso))
       setAutoSave('idle')
       setSaveError('')
       setRuleAdded([])
@@ -291,11 +308,15 @@ export function TagsSidePanel({
     // The field shows the date to the minute, so a date nobody touched is sent back as it
     // was stored — with its seconds, and in the form it came in. One that was edited is
     // the wall-clock time typed, with no timezone: that is how a camera records it.
+    // The date from the name or the modified time only stands in for a missing one: left
+    // as shown, it is not saved, so it keeps following the file and the card keeps saying
+    // where it is from.
     if (!dateText) finalTags.dateTaken = undefined
     else if (dateText === toDateTimeLocal(file?.tags.dateTaken)) finalTags.dateTaken = file?.tags.dateTaken
+    else if (file && !file.tags.dateTaken && dateText === toDateTimeLocal(fallbackDate(file)?.iso)) finalTags.dateTaken = undefined
     else finalTags.dateTaken = `${dateText}:00`
     return finalTags
-  }, [coordStr, dateTakenStr, file?.tags.dateTaken])
+  }, [coordStr, dateTakenStr, file])
 
   const write = useCallback(async (path: string, payload: FileTags) => {
     const res = await mediaApi.updateTags(path, payload)
@@ -392,6 +413,8 @@ export function TagsSidePanel({
       setSaving(false)
     }
   }
+
+  const dateNote = file ? dateSourceNote(file, dateTakenStr) : null
 
   return (
     <>
@@ -621,11 +644,8 @@ export function TagsSidePanel({
               value={dateTakenStr}
               onChange={e => { setDateTakenStr(e.target.value); applyTextChange({}, undefined, e.target.value) }}
               InputLabelProps={{ shrink: true }}
-              helperText={
-                file.exif?.dateTaken
-                  ? `EXIF: ${new Date(file.exif.dateTaken).toLocaleString()}`
-                  : 'Не визначено з EXIF — можна вказати вручну'
-              }
+              helperText={dateNote?.text}
+              FormHelperTextProps={{ sx: dateNote?.guessed ? { color: 'warning.main' } : undefined }}
             />
 
             <PeopleField value={tags.people} options={allTags.people}

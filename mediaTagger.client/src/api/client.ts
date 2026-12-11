@@ -173,6 +173,11 @@ export interface MediaFile {
   fileName: string; filePath: string; relativePath: string
   type: 'image' | 'video'; size: number; modified: string
   tags: FileTags; exif?: ExifData
+  /**
+   * The date in the file's name (IMG_20191006_142317), sent only when its metadata has
+   * none. Never saved to the tags; absent from an older API, which leaves the modified time.
+   */
+  nameDate?: string
 }
 export interface FolderNode { name: string; path: string; children: FolderNode[] }
 export interface AllTagsResponse { people: string[]; groups: string[]; albums: string[]; places: string[] }

@@ -132,7 +132,7 @@ public class FileSystemService
         foreach (var file in Across(roots))
         {
             var tags = file.Tags;
-            var date = tags.DateTaken ?? file.Modified;
+            var date = file.Date;
 
             if (tags.Favorite)
             {

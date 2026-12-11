@@ -113,7 +113,8 @@ public class LibraryIndex : IDisposable
                     Size = file.Size,
                     Modified = file.Modified,
                     Tags = file.Tags,
-                    Exif = file.Exif
+                    Exif = file.Exif,
+                    NameDate = file.NameDate
                 });
             }
         }
@@ -266,7 +267,9 @@ public class LibraryIndex : IDisposable
             Size = info.Length,
             Modified = info.LastWriteTime,
             Tags = tags,
-            Exif = exif
+            Exif = exif,
+            // With no date in the metadata, one a phone or messenger put in the name comes next.
+            NameDate = exif?.DateTaken == null ? FileNameDate.Parse(info.Name) : null
         };
     }
 

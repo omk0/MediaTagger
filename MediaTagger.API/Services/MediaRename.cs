@@ -1,5 +1,3 @@
-using System.Globalization;
-using System.Text.RegularExpressions;
 using MediaTagger.API.Models;
 
 namespace MediaTagger.API.Services;
@@ -190,21 +188,6 @@ public class MediaRename
         };
     }
 
-    /// <summary>The first YYYYMMDD in the name that is a real date, as in IMG_20191006_142317.</summary>
-    public static DateTime? DateFromFileName(string fileName)
-    {
-        var name = Path.GetFileNameWithoutExtension(fileName);
-        foreach (Match match in FileDate.Matches(name))
-        {
-            if (DateTime.TryParseExact(match.Value, "yyyyMMdd", CultureInfo.InvariantCulture,
-                    DateTimeStyles.None, out var date))
-                return date;
-        }
-        return null;
-    }
-
-    private static readonly Regex FileDate = new(@"(?<!\d)(?:19|20)\d{6}(?!\d)", RegexOptions.Compiled);
-
     private DateTime? CaptureDate(string file, TagsFile tags)
     {
         var name = Path.GetFileName(file);
@@ -213,7 +196,7 @@ public class MediaRename
         if (key != null && tags.Files[key].DateTaken is { } saved)
             return saved.Kind == DateTimeKind.Utc ? saved.ToLocalTime() : saved;
         var info = new FileInfo(file);
-        return _exif.GetOrRead(file, info, _exifReader.ReadExif)?.DateTaken ?? DateFromFileName(info.Name);
+        return _exif.GetOrRead(file, info, _exifReader.ReadExif)?.DateTaken ?? FileNameDate.Parse(info.Name);
     }
 
     private static List<string> MediaUnder(string root)

@@ -70,7 +70,7 @@ export function RecapsPanel({ roots, active, closeViewerOnOutsideClick, copyPhot
         <Typography color="text.secondary" variant="body2">Збираю спогади…</Typography>
       ) : groups.length === 0 ? (
         <Typography color="text.secondary" variant="body2" sx={{ textAlign: 'center', mt: 4 }}>
-          Немає фото з датою знімання для цих спогадів.
+          Немає фото для цих спогадів.
         </Typography>
       ) : groups.map(group => (
         <Box key={group.id} sx={{ mb: 2.5 }}>

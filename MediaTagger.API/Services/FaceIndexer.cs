@@ -283,7 +283,7 @@ public class FaceIndexer : BackgroundService
             .Where(x => x.Work != FaceWork.None)
             .OrderByDescending(x => x.File.Tags.People.Count > 0)
             .ThenBy(x => x.File.Type == "video")
-            .ThenByDescending(x => x.File.Tags.DateTaken ?? x.File.Modified)
+            .ThenByDescending(x => x.File.Date)
             .ToList();
 
         _root = FileSystemService.Scope(roots);

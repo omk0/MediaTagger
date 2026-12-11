@@ -279,15 +279,6 @@ public class RenameTests
     }
 
     [Fact]
-    public void A_file_name_date_is_the_eight_digits_before_the_time()
-    {
-        Assert.Equal(new DateTime(2019, 10, 6), MediaRename.DateFromFileName("IMG_20191006_142317.jpg"));
-        Assert.Equal(new DateTime(2019, 10, 6), MediaRename.DateFromFileName("IMG-20191006-WA0001.jpg"));
-        Assert.Null(MediaRename.DateFromFileName("IMG_142317.jpg"));
-        Assert.Null(MediaRename.DateFromFileName("IMG_20191340.jpg"));
-    }
-
-    [Fact]
     public void Sorting_uses_metadata_then_the_file_name_then_0000()
     {
         using var world = new RenameWorld();

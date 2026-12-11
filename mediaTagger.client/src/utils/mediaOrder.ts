@@ -1,4 +1,4 @@
-import { MediaFile } from '../api/client'
+import type { MediaFile } from '../api/client'
 
 export type SortField = 'name' | 'modified' | 'dateTaken' | 'size'
 export type SortDir = 'asc' | 'desc'
@@ -13,11 +13,23 @@ const NO_DATE_LABEL = 'Без дати'
 const dayFormat = new Intl.DateTimeFormat('uk-UA', { year: 'numeric', month: 'long', day: 'numeric' })
 const dayLabels = new Map<number, string>()
 
+/**
+ * What a file with no capture date goes by: the date in its name, else when it was last
+ * modified, as the API's own counts and memories do. Neither is written to the tags, so
+ * it follows the file and the photo's card can say where it came from.
+ */
+export function fallbackDate(file: MediaFile): { iso: string; from: 'name' | 'modified' } | null {
+  if (file.nameDate) return { iso: file.nameDate, from: 'name' }
+  if (file.modified) return { iso: file.modified, from: 'modified' }
+  return null
+}
+
 // The capture-date tag is auto-filled from EXIF server-side but stays user-editable,
 // so it's the field to trust; exif.dateTaken is only a fallback for older cached data.
 export function captureDateMs(file: MediaFile): number {
-  const iso = file.tags.dateTaken ?? file.exif?.dateTaken
-  return iso ? new Date(iso).getTime() : 0
+  const iso = file.tags.dateTaken ?? file.exif?.dateTaken ?? fallbackDate(file)?.iso
+  const ms = iso ? new Date(iso).getTime() : 0
+  return Number.isNaN(ms) ? 0 : ms
 }
 
 function sortKey(file: MediaFile, field: SortField): number | string {

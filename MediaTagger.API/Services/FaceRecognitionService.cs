@@ -330,7 +330,7 @@ public class FaceRecognitionService
 
         var assigned = new Dictionary<long, string>();
         var embeddings = entries.SelectMany(e => e.Faces).ToDictionary(f => f.Id, f => f.Embedding);
-        var dates = entries.SelectMany(e => e.Faces.Select(f => (f.Id, Date: e.File.Tags.DateTaken ?? e.File.Modified)))
+        var dates = entries.SelectMany(e => e.Faces.Select(f => (f.Id, e.File.Date)))
             .ToDictionary(x => x.Id, x => x.Date);
 
         // 1. What the user confirmed, as long as the photo is still tagged with that person.
@@ -392,7 +392,7 @@ public class FaceRecognitionService
                 // Of the latest few, the biggest, most confidently detected face is the most
                 // recognisable; the very latest may be a speck in the back of a group shot.
                 var (entry, face) = g
-                    .OrderByDescending(x => x.Entry.File.Tags.DateTaken ?? x.Entry.File.Modified)
+                    .OrderByDescending(x => x.Entry.File.Date)
                     .Take(RecentCoverCandidates)
                     .MaxBy(x => x.Face.Score * x.Face.W * x.Face.H * x.Entry.Width * x.Entry.Height);
                 return new LearnedPerson { Name = g.Key, Faces = g.Count(), Cover = Reference(entry, face) };

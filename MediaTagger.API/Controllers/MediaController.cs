@@ -71,7 +71,10 @@ public class MediaController : ControllerBase
     [HttpGet("scan-progress")]
     public ActionResult<ScanProgressSnapshot> GetScanProgress() => Ok(_progress.Snapshot());
 
-    /// <summary>Memories such as this day in other years. Only files with a capture date are included.</summary>
+    /// <summary>
+    /// Memories such as this day in other years. A file with no capture date goes by the date
+    /// in its name, else when it was last modified: the date the gallery shows and sorts it by.
+    /// </summary>
     [HttpGet("recaps")]
     public ActionResult<IReadOnlyList<RecapBuilder.Group>> GetRecaps([FromQuery] string[] rootPath)
     {
@@ -83,9 +86,7 @@ public class MediaController : ControllerBase
             if (!Directory.Exists(root)) continue;
             foreach (var file in _fs.GetMediaFiles(root, recursive: true))
             {
-                var taken = file.Tags.DateTaken ?? file.Exif?.DateTaken;
-                if (taken == null) continue;
-                shots.Add(new RecapBuilder.Shot(file.FilePath, file.FileName, file.Type, taken.Value));
+                shots.Add(new RecapBuilder.Shot(file.FilePath, file.FileName, file.Type, file.Date));
             }
         }
         return Ok(RecapBuilder.Build(shots, DateTime.Now));
