@@ -16,6 +16,7 @@ public class ApiFeaturesTests
         Assert.Contains(ApiFeatures.FaceRejections, ApiFeatures.All);
         Assert.Contains(ApiFeatures.FaceRescan, ApiFeatures.All);
         Assert.Contains(ApiFeatures.Favorites, ApiFeatures.All);
+        Assert.Contains(ApiFeatures.PlacesNearest, ApiFeatures.All);
         Assert.Contains(ApiFeatures.Backup, ApiFeatures.All);
         Assert.Contains(ApiFeatures.ThumbnailCache, ApiFeatures.All);
         Assert.Contains(ApiFeatures.PictureSizes, ApiFeatures.All);

@@ -26,6 +26,8 @@ test('each negotiated feature has the route a 404 would hide', () => {
   assert.equal(featureForUrl('/api/faces/unreject'), FEATURES.faceRejections)
   assert.equal(featureForUrl('/api/faces/plan?rootPath=a'), FEATURES.faceRescan)
   assert.equal(featureForUrl('/api/media/favorite'), FEATURES.favorites)
+  assert.equal(featureForUrl('/places/nearest'), FEATURES.placesNearest)
+  assert.equal(featureForUrl('/places/nearby'), null)
   assert.equal(featureForUrl('/settings/backup'), FEATURES.backup)
   assert.equal(featureForUrl('/settings/thumbnail-cache'), FEATURES.thumbnailCache)
   assert.equal(featureForUrl('/media/picture-sizes'), FEATURES.pictureSizes)

@@ -16,6 +16,7 @@ internal sealed class LibraryWorld : IDisposable
     public TagsService Tags { get; } = new();
     public CacheLocator Locator { get; }
     public ExifCache Exif { get; }
+    public string CacheRoot { get; }
     public LibraryIndex Index { get; }
     public FileSystemService Files { get; }
 
@@ -25,13 +26,16 @@ internal sealed class LibraryWorld : IDisposable
         Directory.CreateDirectory(Library);
         var config = new ConfigurationBuilder().AddInMemoryCollection(new Dictionary<string, string?>
         {
-            ["MediaTagger:CacheRoot"] = Path.Combine(_root, "cache")
+            ["MediaTagger:CacheRoot"] = CacheRoot = Path.Combine(_root, "cache")
         }).Build();
         Locator = new CacheLocator(new WorldEnv(_root), config, NullLogger<CacheLocator>.Instance);
-        Exif = new ExifCache(Locator, NullLogger<ExifCache>.Instance);
+        Exif = OpenExifAgain();
         Index = new LibraryIndex(Tags, new ExifService(), Exif, new ScanProgress(), NullLogger<LibraryIndex>.Instance);
         Files = new FileSystemService(Index);
     }
+
+    /// <summary>The same cache file, as the next start of the API finds it.</summary>
+    public ExifCache OpenExifAgain() => new(Locator, NullLogger<ExifCache>.Instance);
 
     /// <summary>Creates the photos and writes their tags in one folder.</summary>
     public string Folder(string name, IEnumerable<(string File, FileTags Tags)> photos)

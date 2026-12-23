@@ -11,6 +11,8 @@ export const FEATURES = {
   // An older API ignores `favorite` in a search and would return every file, so the
   // hearts and the filter are hidden there rather than shown and wrong.
   favorites: 'favorites',
+  // Without it only the places right around the spot are offered, by the older route.
+  placesNearest: 'places-nearest',
   backup: 'backup',
   thumbnailCache: 'thumbnail-cache',
   pictureSizes: 'picture-sizes'
@@ -31,6 +33,7 @@ export const FEATURE_ROUTES: { feature: FeatureId; path: string }[] = [
   { feature: FEATURES.faceRejections, path: '/faces/unreject' },
   { feature: FEATURES.faceRescan, path: '/faces/plan' },
   { feature: FEATURES.favorites, path: '/media/favorite' },
+  { feature: FEATURES.placesNearest, path: '/places/nearest' },
   { feature: FEATURES.backup, path: '/settings/backup' },
   { feature: FEATURES.thumbnailCache, path: '/settings/thumbnail-cache' },
   { feature: FEATURES.pictureSizes, path: '/media/picture-sizes' }

@@ -26,6 +26,7 @@ import { FavoriteButton } from './FavoriteButton'
 import { useElectron } from '../hooks/useElectron'
 import { usePhoneLayout } from '../hooks/usePhoneLayout'
 import { useStoredFlag } from '../hooks/useStoredFlag'
+import { useNoteViewed } from '../hooks/usePlaceSource'
 
 // Whether the info sidebar was open when a photo was last looked at.
 const INFO_OPEN_KEY = 'mediatagger.viewerInfoOpen'
@@ -109,6 +110,7 @@ export function LightboxViewer({
   copyPhotoRef.current = copyPhotoToClipboard
   const [copyNote, setCopyNote] = useState<string | null>(null)
   const phone = usePhoneLayout()
+  useNoteViewed(file)
   const [infoOpen, setInfoOpen] = useStoredFlag(INFO_OPEN_KEY, false)
   const showInfo = !!renderInfo && infoOpen
   const hideInfo = useCallback(() => setInfoOpen(false), [setInfoOpen])

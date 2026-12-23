@@ -336,6 +336,8 @@ export interface PlaceCandidate {
   /** Clear winner with a tagged photo right there. */
   confident: boolean
 }
+/** A known place and the metres to its closest photo. */
+export type NearestPlace = Pick<PlaceCandidate, 'place' | 'distance'>
 export interface PlaceSuggestion {
   filePath: string; fileName: string; type: 'image' | 'video'
   place: string; confidence: number; distance: number; confident: boolean
@@ -496,7 +498,10 @@ export const placesApi = {
   suggestions: (roots: string | string[]) =>
     api.get<PlaceSuggestionsResponse>('/places/suggestions', { params: rootQuery(roots) }),
   nearby: (roots: string | string[], lat: number, lng: number) =>
-    api.get<PlaceCandidate[]>('/places/nearby', { params: rootQuery(roots, { lat, lng }) })
+    api.get<PlaceCandidate[]>('/places/nearby', { params: rootQuery(roots, { lat, lng }) }),
+  // The closest places by distance, farther than `nearby` looks. Needs `places-nearest`.
+  nearest: (roots: string | string[], lat: number, lng: number) =>
+    api.get<NearestPlace[]>('/places/nearest', { params: rootQuery(roots, { lat, lng }) })
 }
 
 export const groupRulesApi = {
