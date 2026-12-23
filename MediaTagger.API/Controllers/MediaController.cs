@@ -16,15 +16,17 @@ public class MediaController : ControllerBase
     private readonly ThumbnailService _thumbnails;
     private readonly ScanProgress _progress;
     private readonly MediaRename _rename;
+    private readonly PictureSizeReader _sizes;
 
     public MediaController(FileSystemService fs, TagsService tags, ThumbnailService thumbnails, ScanProgress progress,
-        MediaRename rename)
+        MediaRename rename, PictureSizeReader sizes)
     {
         _fs = fs;
         _tags = tags;
         _thumbnails = thumbnails;
         _progress = progress;
         _rename = rename;
+        _sizes = sizes;
     }
 
     [HttpGet("files")]
@@ -32,6 +34,20 @@ public class MediaController : ControllerBase
     {
         if (!Directory.Exists(folderPath)) return BadRequest("Folder not found");
         return Ok(_fs.GetMediaFiles(folderPath, recursive));
+    }
+
+    /// <summary>
+    /// Width and height of files listed without them, for tiles in the original proportions.
+    /// Meant to be asked in small batches, the files on screen first. Files that cannot be
+    /// measured are left out of the answer.
+    /// </summary>
+    [HttpPost("picture-sizes")]
+    public async Task<ActionResult<List<PictureSizeResult>>> GetPictureSizes([FromBody] PictureSizesRequest request,
+        CancellationToken cancel)
+    {
+        if (request.FilePaths.Count > PictureSizeReader.MaxBatch) return BadRequest("Too many files at once");
+        try { return Ok(await _sizes.ReadAsync(request.FilePaths, cancel)); }
+        catch (OperationCanceledException) { return new EmptyResult(); }
     }
 
     [HttpGet("folder-tree")]

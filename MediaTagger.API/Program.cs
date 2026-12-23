@@ -18,6 +18,7 @@ builder.Services.AddSingleton<LibraryScope>();
 builder.Services.AddSingleton<GroupRulesService>();
 builder.Services.AddSingleton<ScanProgress>();
 builder.Services.AddSingleton<ExifCache>();
+builder.Services.AddSingleton<PictureSizeReader>();
 builder.Services.AddSingleton<TagsService>();
 builder.Services.AddSingleton<LibraryIndex>();
 builder.Services.AddSingleton<FileSystemService>();

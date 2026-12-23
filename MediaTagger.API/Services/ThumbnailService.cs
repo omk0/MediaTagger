@@ -1,5 +1,6 @@
 using System.Collections.Concurrent;
 using System.Globalization;
+using System.Text.Json;
 using ImageMagick;
 using Xabe.FFmpeg;
 
@@ -270,6 +271,64 @@ public class ThumbnailService
             _logger.LogDebug("Could not probe {Path}: {Msg}", videoPath, ex.Message);
             return 0;
         }
+    }
+
+    /// <summary>
+    /// Size of a picture whose own headers did not give it, asked from the tools that make its
+    /// preview. Slower than reading the headers (a process per video), so only the last resort.
+    /// </summary>
+    public async Task<Models.PictureSize?> MeasureAsync(string filePath, CancellationToken cancel = default)
+    {
+        await _workSlots.WaitAsync(cancel);
+        try
+        {
+            if (VideoExtensions.Contains(Path.GetExtension(filePath)))
+            {
+                if (!_ffmpegAvailable) return null;
+                // Asked directly: Xabe's own Rotation knows only the old "rotate" tag, not the
+                // display matrix FFmpeg reports now, and says 0 for every phone video.
+                return ParseProbe(await Probe.New().Start(
+                    "-v error -select_streams v:0 -show_entries stream=width,height:stream_tags=rotate:stream_side_data=rotation " +
+                    $"-of json \"{filePath}\"", cancel));
+            }
+
+            var info = new MagickImageInfo(filePath);
+            if (info.Width == 0 || info.Height == 0) return null;
+            return info.Orientation >= Orientation.LeftTop
+                ? new Models.PictureSize((int)info.Height, (int)info.Width)
+                : new Models.PictureSize((int)info.Width, (int)info.Height);
+        }
+        catch (OperationCanceledException) { throw; }
+        catch (Exception ex)
+        {
+            _logger.LogDebug("Could not measure {Path}: {Msg}", filePath, Summarize(ex));
+            return null;
+        }
+        finally { _workSlots.Release(); }
+    }
+
+    /// <summary>Size of the first video stream in ffprobe's JSON, turned the way FFmpeg turns the frame.</summary>
+    internal static Models.PictureSize? ParseProbe(string? json)
+    {
+        if (string.IsNullOrWhiteSpace(json)) return null;
+        using var document = JsonDocument.Parse(json);
+        if (!document.RootElement.TryGetProperty("streams", out var streams) || streams.GetArrayLength() == 0) return null;
+        var stream = streams[0];
+        if (!stream.TryGetProperty("width", out var w) || !stream.TryGetProperty("height", out var h)) return null;
+        var (width, height) = (w.GetInt32(), h.GetInt32());
+        if (width <= 0 || height <= 0) return null;
+
+        double degrees = 0;
+        if (stream.TryGetProperty("side_data_list", out var sideData))
+            foreach (var item in sideData.EnumerateArray())
+                if (item.TryGetProperty("rotation", out var rotation) && rotation.TryGetDouble(out var turned))
+                    degrees = turned;
+        if (degrees == 0 && stream.TryGetProperty("tags", out var tags) && tags.TryGetProperty("rotate", out var rotate))
+            double.TryParse(rotate.GetString(), NumberStyles.Float, CultureInfo.InvariantCulture, out degrees);
+
+        return (int)Math.Round(Math.Abs(degrees) / 90) % 2 == 1
+            ? new Models.PictureSize(height, width)
+            : new Models.PictureSize(width, height);
     }
 
     /// <summary>

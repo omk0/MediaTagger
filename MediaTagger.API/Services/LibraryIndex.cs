@@ -114,7 +114,8 @@ public class LibraryIndex : IDisposable
                     Modified = file.Modified,
                     Tags = file.Tags,
                     Exif = file.Exif,
-                    NameDate = file.NameDate
+                    NameDate = file.NameDate,
+                    Picture = file.Picture
                 });
             }
         }
@@ -249,7 +250,7 @@ public class LibraryIndex : IDisposable
 
         // Parsing metadata dominates a library scan, so it happens once per
         // version of a file and is remembered from then on.
-        var exif = _exifCache.GetOrRead(info.FullName, info, _exif.ReadExif);
+        var exif = _exifCache.GetOrRead(info.FullName, info, _exif.ReadExif, out var picture);
 
         // Auto-populate coordinates from EXIF if not set manually
         if (tags.Coordinates == null && exif?.GpsCoordinates != null)
@@ -269,7 +270,8 @@ public class LibraryIndex : IDisposable
             Tags = tags,
             Exif = exif,
             // With no date in the metadata, one a phone or messenger put in the name comes next.
-            NameDate = exif?.DateTaken == null ? FileNameDate.Parse(info.Name) : null
+            NameDate = exif?.DateTaken == null ? FileNameDate.Parse(info.Name) : null,
+            Picture = picture
         };
     }
 

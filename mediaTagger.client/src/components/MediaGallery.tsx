@@ -20,28 +20,29 @@ import DriveFileMoveIcon from '@mui/icons-material/DriveFileMove'
 import FavoriteIcon from '@mui/icons-material/Favorite'
 import FavoriteBorderIcon from '@mui/icons-material/FavoriteBorder'
 import PhotoLibraryIcon from '@mui/icons-material/PhotoLibrary'
-import { MediaFile, apiIsLocal, mediaApi, THUMB_SIZE } from '../api/client'
+import { FEATURES, MediaFile, apiIsLocal, mediaApi, THUMB_SIZE } from '../api/client'
 import { remoteHides } from '../remoteUi'
 import { FileGroup, GroupField, SortDir, SortField } from '../utils/mediaOrder'
+import {
+  GRID_GAP, GRID_PADDING, GalleryAnchor, GalleryRow, anchorAt, layoutGallery, rowOf, scrollTopFor, tileMinWidth
+} from '../utils/galleryLayout'
 import { Thumbnail } from './Thumbnail'
 import { FAVORITE_COLOR, favoriteLabel } from './FavoriteButton'
 import { useElectron } from '../hooks/useElectron'
 import { usePhoneLayout } from '../hooks/usePhoneLayout'
+import { pictureRatio, usePictureSizes } from '../hooks/usePictureSizes'
+import { useStoredFlag } from '../hooks/useStoredFlag'
+import { useFeature } from '../useFeature'
 
-// Tiles keep this shape at every window size — widening the window adds columns
-// rather than stretching the previews.
-const TILE_ASPECT = 4 / 3
-// Columns are laid out from this width, so tiles stay roughly the same size
-// whether the window is narrow or maximised.
-const TILE_MIN_WIDTH = 200
-// A phone would get a single column at the desktop size; this gives it three.
-const TILE_MIN_WIDTH_PHONE = 100
-const GRID_GAP = 8
-const GRID_PADDING = 16
-const GROUP_HEADER_HEIGHT = 48
 // Rows kept mounted beyond each edge of the viewport, so a normal scroll never
 // outruns the tiles.
 const OVERSCAN_ROWS = 3
+// Rows past the mounted ones whose sizes are asked for along with them, so a tile usually
+// has its shape before it is scrolled to.
+const SIZES_AHEAD_ROWS = 20
+// Below this width a tile has no room for names and a heart side by side.
+const NARROW_TILE = 130
+const ORIGINAL_RATIO_KEY = 'mediatagger.galleryOriginalRatio'
 // Matches the size the main process shrinks drag icons to.
 const DRAG_ICON_SIZE = 64
 // How long a tile the gallery was asked to show stays outlined.
@@ -97,23 +98,6 @@ function captureDragPreview(tile: Element): string | undefined {
   }
 }
 
-/** What the scroller lays out: a group heading, or one line of tiles. */
-type Row =
-  | { kind: 'header'; key: string; group: FileGroup }
-  | { kind: 'tiles'; key: string; files: MediaFile[] }
-
-function buildRows(groups: FileGroup[], columns: number): Row[] {
-  const rows: Row[] = []
-  for (const group of groups) {
-    if (group.label) rows.push({ kind: 'header', key: `h:${group.label}`, group })
-    for (let i = 0; i < group.files.length; i += columns) {
-      const files = group.files.slice(i, i + columns)
-      rows.push({ kind: 'tiles', key: `t:${files[0].filePath}`, files })
-    }
-  }
-  return rows
-}
-
 // Plain CSS rather than sx: these styles are identical for every tile, and sx would
 // work them out again for each one on each render.
 const TileRoot = styled('div')(({ theme }) => ({
@@ -157,14 +141,22 @@ interface TileProps {
   onFavorite?: (file: MediaFile) => void
   revealed: boolean
   canDrag: boolean
+  /** Px, for a tile in its picture's proportions; without it the tile fills its column. */
+  width?: number
 }
 
 // Memoised so that selecting one photo re-renders that tile, not the whole screen.
-const Tile = memo(function Tile({ file, selected, dragging, onClick, onDoubleClick, onDragStart, onMenu, onFavorite, revealed, canDrag }: TileProps) {
+const Tile = memo(function Tile({ file, selected, dragging, onClick, onDoubleClick, onDragStart, onMenu, onFavorite, revealed, canDrag, width }: TileProps) {
   const labels = file.tags.people.length > 0 ? file.tags.people : file.tags.albums
   const favorite = !!file.tags.favorite
+  const narrow = width !== undefined && width < NARROW_TILE
+  const shown = narrow ? 1 : 2
+  // A narrow tile gives the heart its place only when it is there to stay; an empty one is
+  // over the names just while the pointer is.
+  const besideHeart = !!onFavorite && (!narrow || favorite)
   return (
     <TileRoot
+      style={width === undefined ? undefined : { width, flex: 'none' }}
       draggable={canDrag}
       data-selected={selected}
       data-revealed={revealed}
@@ -223,14 +215,14 @@ const Tile = memo(function Tile({ file, selected, dragging, onClick, onDoubleCli
         <Box sx={{
           position: 'absolute', bottom: 0, left: 0, right: 0,
           background: 'linear-gradient(transparent, rgba(0,0,0,0.75))',
-          p: 0.8, pr: onFavorite ? 4 : 0.8, display: 'flex', flexWrap: 'wrap', gap: 0.3
+          p: narrow ? 0.5 : 0.8, pr: besideHeart ? (narrow ? 3.5 : 4) : (narrow ? 0.5 : 0.8), display: 'flex', flexWrap: 'wrap', gap: 0.3
         }}>
-          {labels.slice(0, 2).map(label => (
+          {labels.slice(0, shown).map(label => (
             <Chip key={label} label={label} size="small"
               sx={{ height: 18, fontSize: '0.65rem', bgcolor: 'rgba(255,255,255,0.15)', color: 'white' }} />
           ))}
-          {labels.length > 2 && (
-            <Chip label={`+${labels.length - 2}`} size="small"
+          {labels.length > shown && (
+            <Chip label={`+${labels.length - shown}`} size="small"
               sx={{ height: 18, fontSize: '0.65rem', bgcolor: 'rgba(255,255,255,0.1)', color: 'white' }} />
           )}
         </Box>
@@ -281,8 +273,8 @@ export function MediaGallery({
   const [width, setWidth] = useState(0)
 
   const selectedSet = useMemo(() => new Set(selectedPaths), [selectedPaths])
-  // Anchor for range selection: the last tile picked without shift.
-  const anchor = useRef<string | null>(null)
+  // Where a range selection starts: the last tile picked without shift.
+  const rangeStart = useRef<string | null>(null)
 
   useLayoutEffect(() => {
     if (!scroller) return
@@ -297,26 +289,96 @@ export function MediaGallery({
     return () => observer.disconnect()
   }, [scroller])
 
-  const tileMinWidth = phone ? TILE_MIN_WIDTH_PHONE : TILE_MIN_WIDTH
-  const columns = Math.max(1, Math.floor((width - 2 * GRID_PADDING + GRID_GAP) / (tileMinWidth + GRID_GAP)))
-  const tileWidth = Math.max(0, (width - 2 * GRID_PADDING - GRID_GAP * (columns - 1)) / columns)
-  const tileHeight = Math.round(tileWidth / TILE_ASPECT)
-  const rows = useMemo(() => buildRows(groups, columns), [groups, columns])
+  const [wantsOriginal, setWantsOriginal] = useStoredFlag(ORIGINAL_RATIO_KEY, false)
+  // An older API knows no sizes, and every tile would be 4:3 again; the choice is kept for
+  // a server that does. Until this one has answered, the listing itself is a good guess.
+  const canOriginal = useFeature(FEATURES.pictureSizes) !== false
+  const original = wantsOriginal && canOriginal
+
+  const nearby = () => {
+    const mounted = virtualizer.getVirtualItems()
+    if (mounted.length === 0) return []
+    return rows
+      .slice(Math.max(0, mounted[0].index - SIZES_AHEAD_ROWS), mounted[mounted.length - 1].index + 1 + SIZES_AHEAD_ROWS)
+      .flatMap(row => (row.kind === 'tiles' ? row.files : []))
+  }
+  const sizesVersion = usePictureSizes(orderedFiles, original, nearby)
+
+  const layout = useMemo(
+    () => layoutGallery(groups, { width, phone, ratioOf: original ? pictureRatio : null }),
+    // The version stands for the sizes found since; pictureRatio reads them where they are kept.
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+    [groups, width, phone, original, sizesVersion])
+  const { rows, columns } = layout
 
   // Only the rows near the viewport are mounted. Every row's height is known up
   // front, so the scrollbar is exact without measuring anything.
   const virtualizer = useVirtualizer({
     count: rows.length,
     getScrollElement: () => scroller,
-    estimateSize: index => (rows[index].kind === 'header' ? GROUP_HEADER_HEIGHT : tileHeight + GRID_GAP),
+    estimateSize: index => rows[index].size,
     overscan: OVERSCAN_ROWS,
-    paddingStart: groupBy === 'none' ? GRID_PADDING : 0,
+    paddingStart: rows[0]?.top ?? 0,
     paddingEnd: GRID_PADDING
   })
 
-  // Row heights follow the window width and the grouping, so cached positions
-  // have to be thrown away when either changes.
-  useLayoutEffect(() => { virtualizer.measure() }, [virtualizer, rows, tileHeight])
+  // What to keep in view while rows change under it: the picture at the top of the window,
+  // or the one just asked for. It stays the same one until the user scrolls, so a window
+  // dragged narrower and back, or a mode tried and left, ends where it began.
+  const anchor = useRef<GalleryAnchor | null>(null)
+  // Where the last placement put the scroller; the scroll event it causes is not the user's.
+  const placedAt = useRef<number | null>(null)
+  // A hidden tab has no scroll position to set. It is set when the tab is back.
+  const placeLater = useRef(false)
+
+  const place = useCallback((rows: GalleryRow[]) => {
+    if (!scroller || !anchor.current) return
+    if (scroller.clientHeight === 0) { placeLater.current = true; return }
+    const target = scrollTopFor(rows, anchor.current)
+    if (target === null) return
+    scroller.scrollTop = target
+    placedAt.current = scroller.scrollTop
+    // The virtualizer hears of it with the next scroll event, a frame too late: until then
+    // it would mount the rows of the old position.
+    virtualizer.scrollOffset = scroller.scrollTop
+  }, [scroller, virtualizer])
+
+  const currentRows = useRef(rows)
+  currentRows.current = rows
+  useEffect(() => {
+    if (!scroller) return
+    anchor.current = anchorAt(currentRows.current, scroller.scrollTop)
+    const onScroll = () => {
+      if (scroller.clientHeight === 0) return
+      if (placedAt.current !== null && Math.abs(scroller.scrollTop - placedAt.current) <= 1) return
+      placedAt.current = null
+      anchor.current = anchorAt(currentRows.current, scroller.scrollTop)
+    }
+    scroller.addEventListener('scroll', onScroll, { passive: true })
+    const observer = new ResizeObserver(() => {
+      if (!placeLater.current || scroller.clientHeight === 0) return
+      placeLater.current = false
+      place(currentRows.current)
+    })
+    observer.observe(scroller)
+    return () => { scroller.removeEventListener('scroll', onScroll); observer.disconnect() }
+  }, [scroller, place])
+
+  // Rows moved, so positions the virtualizer remembers have to be thrown away. The same
+  // files laid out anew keep their place; other files (a new sort, a filter) keep the
+  // scroll position, as there is nothing to say which of them was meant.
+  const laidOutGroups = useRef(groups)
+  useLayoutEffect(() => {
+    if (laidOutGroups.current === groups) place(rows)
+    else if (scroller && scroller.clientHeight > 0) {
+      placedAt.current = null
+      anchor.current = anchorAt(rows, scroller.scrollTop)
+    }
+    laidOutGroups.current = groups
+    virtualizer.measure()
+    // Only a new layout moves anything; the scroller arriving is handled above.
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [layout])
 
   // A file asked for from elsewhere is scrolled to once its folder is listed, the
   // scroller is back (loading swaps it for skeletons) and the grid knows its width —
@@ -325,12 +387,15 @@ export function MediaGallery({
   const revealHandled = useRef<number | null>(null)
   useEffect(() => {
     if (!reveal || revealHandled.current === reveal.at || loading || !scroller || width === 0) return
-    const index = rows.findIndex(row => row.kind === 'tiles' && row.files.some(f => f.filePath === reveal.path))
-    if (index === -1) return
+    const row = rows[rowOf(rows, reveal.path)]
+    if (!row) return
     revealHandled.current = reveal.at
-    virtualizer.scrollToIndex(index, { align: 'center' })
+    // In the middle of the window, and held there while sizes come in around it.
+    anchor.current = { path: reveal.path, offset: Math.max(0, (scroller.clientHeight - row.height) / 2) }
+    place(rows)
+    virtualizer.measure()
     setRevealedPath(reveal.path)
-  }, [reveal, rows, loading, scroller, width, virtualizer])
+  }, [reveal, rows, loading, scroller, width, virtualizer, place])
   useEffect(() => {
     if (!revealedPath) return
     const timer = setTimeout(() => setRevealedPath(null), REVEAL_MS)
@@ -353,10 +418,10 @@ export function MediaGallery({
       return
     }
 
-    if (e.shiftKey && anchor.current) {
+    if (e.shiftKey && rangeStart.current) {
       // Shift-select follows the order the tiles are actually drawn in, which is
       // the sorted list after grouping — not the order the server returned.
-      const from = orderedFiles.findIndex(f => f.filePath === anchor.current)
+      const from = orderedFiles.findIndex(f => f.filePath === rangeStart.current)
       const to = orderedFiles.findIndex(f => f.filePath === path)
       if (from !== -1 && to !== -1) {
         const [start, end] = from < to ? [from, to] : [to, from]
@@ -365,7 +430,7 @@ export function MediaGallery({
       }
     }
 
-    anchor.current = path
+    rangeStart.current = path
 
     if (e.ctrlKey || e.metaKey) {
       onSelectionChange(
@@ -437,6 +502,7 @@ export function MediaGallery({
     <SortBar sortField={sortField} sortDir={sortDir} onSortField={onSortField} onSortDir={onSortDir}
       groupBy={groupBy} onGroupBy={onGroupBy}
       recursive={recursive} onRecursiveChange={onRecursiveChange}
+      original={original} onOriginalChange={canOriginal ? setWantsOriginal : undefined}
       selectedCount={selectedPaths.length} onClearSelection={() => onSelectionChange([])}
       phone={phone} />
   )
@@ -446,7 +512,7 @@ export function MediaGallery({
     body = (
       <Box sx={{
         display: 'grid', gap: 1, p: 2,
-        gridTemplateColumns: `repeat(auto-fill, minmax(${tileMinWidth}px, 1fr))`
+        gridTemplateColumns: `repeat(auto-fill, minmax(${tileMinWidth(phone)}px, 1fr))`
       }}>
         {Array.from({ length: 12 }).map((_, i) => (
           <Skeleton key={i} variant="rectangular"
@@ -467,7 +533,7 @@ export function MediaGallery({
   } else {
     body = (
       <div ref={setScroller} style={{ flex: 1, minHeight: 0, overflowY: 'auto' }}>
-        <div style={{ height: virtualizer.getTotalSize(), position: 'relative', width: '100%' }}>
+        <div style={{ height: layout.height, position: 'relative', width: '100%' }}>
           {virtualizer.getVirtualItems().map(item => {
             const row = rows[item.index]
             if (!row) return null
@@ -476,15 +542,17 @@ export function MediaGallery({
                 key={row.key}
                 style={{
                   position: 'absolute', top: 0, left: 0, width: '100%',
-                  height: item.size, transform: `translateY(${item.start}px)`
+                  height: row.size, transform: `translateY(${row.top}px)`
                 }}
               >
                 {row.kind === 'header' ? renderHeader(row.group) : (
                   <div style={{
-                    display: 'grid', gridTemplateColumns: `repeat(${columns}, minmax(0, 1fr))`,
-                    gap: GRID_GAP, padding: `0 ${GRID_PADDING}px`, height: tileHeight
+                    ...(row.widths
+                      ? { display: 'flex' }
+                      : { display: 'grid', gridTemplateColumns: `repeat(${columns}, minmax(0, 1fr))` }),
+                    gap: GRID_GAP, padding: `0 ${GRID_PADDING}px`, height: row.height
                   }}>
-                    {row.files.map(file => (
+                    {row.files.map((file, i) => (
                       <Tile
                         key={file.filePath}
                         file={file}
@@ -497,6 +565,7 @@ export function MediaGallery({
                         onFavorite={onToggleFavorite}
                         revealed={revealedPath === file.filePath}
                         canDrag={canDrag}
+                        width={row.widths?.[i]}
                       />
                     ))}
                   </div>
@@ -567,11 +636,13 @@ const GROUP_LABELS: Record<GroupField, string> = {
   folder: 'За папкою'
 }
 
-function SortBar({ sortField, sortDir, onSortField, onSortDir, groupBy, onGroupBy, recursive, onRecursiveChange, selectedCount, onClearSelection, phone }: {
+function SortBar({ sortField, sortDir, onSortField, onSortDir, groupBy, onGroupBy, recursive, onRecursiveChange, original, onOriginalChange, selectedCount, onClearSelection, phone }: {
   sortField: SortField; sortDir: SortDir
   onSortField: (v: SortField) => void; onSortDir: (v: SortDir) => void
   groupBy: GroupField; onGroupBy: (v: GroupField) => void
   recursive: boolean; onRecursiveChange: (v: boolean) => void
+  /** Tiles in the pictures' own proportions; not offered without a way to change it. */
+  original: boolean; onOriginalChange?: (v: boolean) => void
   selectedCount: number; onClearSelection: () => void
   /** Folds the controls behind one button, so the bar is a single line. */
   phone: boolean
@@ -637,6 +708,25 @@ function SortBar({ sortField, sortDir, onSortField, onSortDir, groupBy, onGroupB
       />
     </Tooltip>
   )
+  const proportions = onOriginalChange && (
+    <Tooltip title="Показувати фото цілими, а не обрізаними до однакових прямокутників">
+      <FormControlLabel
+        sx={{ ml: 0.5, mr: 0 }}
+        control={
+          <Checkbox
+            size="small"
+            checked={original}
+            onChange={e => onOriginalChange(e.target.checked)}
+          />
+        }
+        label={
+          <Typography variant="caption" color="text.secondary">
+            Оригінальні пропорції
+          </Typography>
+        }
+      />
+    </Tooltip>
+  )
   const selected = selectedCount > 1 && (
     <Chip
       size="small"
@@ -664,6 +754,7 @@ function SortBar({ sortField, sortDir, onSortField, onSortDir, groupBy, onGroupB
             <Typography variant="caption" color="text.secondary" sx={{ pt: 1 }}>Групування</Typography>
             {groupSelect}
             {subfolders}
+            {proportions}
           </Stack>
         </Popover>
         {selected}
@@ -682,6 +773,7 @@ function SortBar({ sortField, sortDir, onSortField, onSortDir, groupBy, onGroupB
       <GroupWorkIcon fontSize="small" sx={{ color: 'text.secondary' }} />
       {groupSelect}
       {subfolders}
+      {proportions}
 
       {selected || (
         // Keyboard and mouse only; a touch screen has neither.

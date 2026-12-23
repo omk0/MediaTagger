@@ -14,6 +14,7 @@ internal sealed class LibraryWorld : IDisposable
     private readonly string _root = Path.Combine(Path.GetTempPath(), "mt-scale-" + Guid.NewGuid().ToString("N"));
     public string Library { get; }
     public TagsService Tags { get; } = new();
+    public CacheLocator Locator { get; }
     public ExifCache Exif { get; }
     public LibraryIndex Index { get; }
     public FileSystemService Files { get; }
@@ -26,8 +27,8 @@ internal sealed class LibraryWorld : IDisposable
         {
             ["MediaTagger:CacheRoot"] = Path.Combine(_root, "cache")
         }).Build();
-        var locator = new CacheLocator(new WorldEnv(_root), config, NullLogger<CacheLocator>.Instance);
-        Exif = new ExifCache(locator, NullLogger<ExifCache>.Instance);
+        Locator = new CacheLocator(new WorldEnv(_root), config, NullLogger<CacheLocator>.Instance);
+        Exif = new ExifCache(Locator, NullLogger<ExifCache>.Instance);
         Index = new LibraryIndex(Tags, new ExifService(), Exif, new ScanProgress(), NullLogger<LibraryIndex>.Instance);
         Files = new FileSystemService(Index);
     }

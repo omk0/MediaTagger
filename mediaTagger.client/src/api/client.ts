@@ -178,7 +178,14 @@ export interface MediaFile {
    * none. Never saved to the tags; absent from an older API, which leaves the modified time.
    */
   nameDate?: string
+  /**
+   * Pixels as shown, rotation applied. Absent while the server does not know them (see
+   * mediaApi.pictureSizes), and always from an API without the `picture-sizes` feature.
+   */
+  width?: number; height?: number
 }
+/** A file's size, for the ones listed without it. */
+export interface PictureSize { filePath: string; width: number; height: number }
 export interface FolderNode { name: string; path: string; children: FolderNode[] }
 export interface AllTagsResponse { people: string[]; groups: string[]; albums: string[]; places: string[] }
 export interface SearchRequest {
@@ -370,6 +377,10 @@ function written(request: Promise<AxiosResponse<unknown>>): Promise<AxiosRespons
 export const mediaApi = {
   getFiles: (folderPath: string, recursive = false) =>
     api.get<MediaFile[]>('/media/files', { params: { folderPath, recursive } }),
+  // Sizes of files listed without them; ones that cannot be measured are left out. Needs
+  // the `picture-sizes` feature. Ask for a few hundred at a time: the server opens each file.
+  pictureSizes: (filePaths: string[]) =>
+    api.post<PictureSize[]>('/media/picture-sizes', { filePaths }),
   getFolderTree: (rootPath: string) =>
     api.get<FolderNode>('/media/folder-tree', { params: { rootPath } }),
   updateTags: (filePath: string, tags: FileTags) =>

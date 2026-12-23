@@ -23,9 +23,12 @@ public static class ApiFeatures
     public const string Favorites = "favorites";
     public const string Backup = "backup";
     public const string ThumbnailCache = "thumbnail-cache";
+    /// <summary><c>width</c> and <c>height</c> on files, and <c>/api/media/picture-sizes</c> for the ones cached without.</summary>
+    public const string PictureSizes = "picture-sizes";
 
     public static readonly string[] All =
     {
-        Recaps, UnnamedFaces, GroupRules, FaceRejections, FaceRescan, Favorites, Backup, ThumbnailCache
+        Recaps, UnnamedFaces, GroupRules, FaceRejections, FaceRescan, Favorites, Backup, ThumbnailCache,
+        PictureSizes
     };
 }

@@ -59,6 +59,17 @@ public class MediaFile
     /// </summary>
     [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
     public DateTime? NameDate { get; set; }
+    /// <summary>Where the picture's size is kept; shared with the metadata cache and every other listing.</summary>
+    [JsonIgnore]
+    public PictureSizeSlot? Picture { get; set; }
+    /// <summary>
+    /// Width and height as the picture is shown, rotation applied. Left out until they are
+    /// known: <c>POST /api/media/picture-sizes</c> finds out for files cached without them.
+    /// </summary>
+    [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
+    public int? Width => Picture?.Size?.Width;
+    [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
+    public int? Height => Picture?.Size?.Height;
 
     /// <summary>
     /// The date the file goes by: the capture date when it is known, else the one in its
@@ -66,6 +77,31 @@ public class MediaFile
     /// </summary>
     [JsonIgnore]
     public DateTime Date => Tags.DateTaken ?? Exif?.DateTaken ?? NameDate ?? Modified;
+}
+
+/// <summary>Pixels of a picture or a video frame the way it is shown: a photo turned on its side counts as portrait.</summary>
+public sealed record PictureSize(int Width, int Height);
+
+/// <summary>
+/// Holds one file's picture size, or nothing while it is unknown. The cache and the listings
+/// share it, so a size found later is in the listings already built, without a new scan.
+/// </summary>
+public sealed class PictureSizeSlot
+{
+    private volatile PictureSize? _size;
+    public PictureSize? Size { get => _size; set => _size = value; }
+}
+
+public class PictureSizesRequest
+{
+    public List<string> FilePaths { get; set; } = new();
+}
+
+public class PictureSizeResult
+{
+    public string FilePath { get; set; } = "";
+    public int Width { get; set; }
+    public int Height { get; set; }
 }
 
 public class FileTags
@@ -106,6 +142,9 @@ public class ExifData
     public Coordinates? GpsCoordinates { get; set; }
     public DateTime? DateTaken { get; set; }
     public string? Camera { get; set; }
+    /// <summary>On its way from the reader to the cache; listings carry it as the file's width and height.</summary>
+    [JsonIgnore]
+    public PictureSize? Size { get; set; }
 }
 
 public class TagsFile

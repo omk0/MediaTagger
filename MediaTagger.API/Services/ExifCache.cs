@@ -24,7 +24,7 @@ public class ExifCache : IDisposable
 
     private readonly SqliteCommand _upsertCommand;
 
-    private readonly record struct Entry(long Size, long Mtime, ExifData? Data);
+    private readonly record struct Entry(long Size, long Mtime, ExifData? Data, PictureSizeSlot Picture);
 
     private long _hits;
     private long _misses;
@@ -58,19 +58,25 @@ public class ExifCache : IDisposable
                 lat        REAL    NULL,
                 lng        REAL    NULL,
                 camera     TEXT    NULL,
+                width      INTEGER NULL,
+                height     INTEGER NULL,
                 PRIMARY KEY (volume, path)
             )
             """);
+        // Rows from before picture sizes keep everything else they know; NULL means "not looked yet".
+        AddColumn("width");
+        AddColumn("height");
 
         _upsertCommand = _connection.CreateCommand();
         _upsertCommand.CommandText = """
-            INSERT INTO exif (volume, path, size, mtime, present, date_taken, lat, lng, camera)
-            VALUES ($v, $p, $size, $mtime, $present, $date, $lat, $lng, $camera)
+            INSERT INTO exif (volume, path, size, mtime, present, date_taken, lat, lng, camera, width, height)
+            VALUES ($v, $p, $size, $mtime, $present, $date, $lat, $lng, $camera, $width, $height)
             ON CONFLICT(volume, path) DO UPDATE SET
                 size = $size, mtime = $mtime, present = $present,
-                date_taken = $date, lat = $lat, lng = $lng, camera = $camera
+                date_taken = $date, lat = $lat, lng = $lng, camera = $camera,
+                width = $width, height = $height
             """;
-        foreach (var name in new[] { "$v", "$p", "$size", "$mtime", "$present", "$date", "$lat", "$lng", "$camera" })
+        foreach (var name in new[] { "$v", "$p", "$size", "$mtime", "$present", "$date", "$lat", "$lng", "$camera", "$width", "$height" })
             _upsertCommand.Parameters.Add(name, SqliteType.Text);
 
         LoadEntries();
@@ -81,7 +87,14 @@ public class ExifCache : IDisposable
     /// Metadata for a file, read from the cache when the file is unchanged and parsed
     /// (then remembered) when it is not.
     /// </summary>
-    public ExifData? GetOrRead(string filePath, FileInfo info, Func<string, ExifData?> read)
+    public ExifData? GetOrRead(string filePath, FileInfo info, Func<string, ExifData?> read) =>
+        GetOrRead(filePath, info, read, out _);
+
+    /// <summary>
+    /// The same, with the place the picture's size is kept. It stays empty for a file cached
+    /// before sizes were: reading a whole library again is not worth holding up a listing.
+    /// </summary>
+    public ExifData? GetOrRead(string filePath, FileInfo info, Func<string, ExifData?> read, out PictureSizeSlot picture)
     {
         var key = VolumeKey.For(filePath);
         var mtime = info.LastWriteTimeUtc.Ticks;
@@ -90,6 +103,7 @@ public class ExifCache : IDisposable
         if (_entries.TryGetValue(key, out var cached) && cached.Size == info.Length && cached.Mtime == mtime)
         {
             Interlocked.Increment(ref _hits);
+            picture = cached.Picture;
             return cached.Data;
         }
 
@@ -100,7 +114,8 @@ public class ExifCache : IDisposable
 
         // A remembered "this file has no readable metadata" is worth just as much as
         // a remembered date — it saves the same failed parse next time.
-        _entries[key] = new Entry(info.Length, mtime, fresh);
+        picture = new PictureSizeSlot { Size = fresh?.Size };
+        _entries[key] = new Entry(info.Length, mtime, fresh, picture);
 
         lock (_gate)
         {
@@ -109,6 +124,46 @@ public class ExifCache : IDisposable
         }
 
         return fresh;
+    }
+
+    /// <summary>The picture's size, when this version of the file is cached with one.</summary>
+    public PictureSize? SizeOf(string filePath, FileInfo info) =>
+        _entries.TryGetValue(VolumeKey.For(filePath), out var cached)
+        && cached.Size == info.Length && cached.Mtime == info.LastWriteTimeUtc.Ticks
+            ? cached.Picture.Size
+            : null;
+
+    /// <summary>
+    /// Adds sizes to files already cached. A file that changed since, or was never listed,
+    /// is skipped: it is read whole the next time it is.
+    /// </summary>
+    public void RememberSizes(IEnumerable<(string FilePath, FileInfo Info, PictureSize Size)> found)
+    {
+        lock (_gate)
+        {
+            using var tx = _connection.BeginTransaction();
+            using var update = _connection.CreateCommand();
+            update.Transaction = tx;
+            update.CommandText = "UPDATE exif SET width = $w, height = $h WHERE volume = $v AND path = $p AND size = $size AND mtime = $mtime";
+            foreach (var (filePath, info, size) in found)
+            {
+                var key = VolumeKey.For(filePath);
+                var mtime = info.LastWriteTimeUtc.Ticks;
+                if (!_entries.TryGetValue(key, out var entry) || entry.Size != info.Length || entry.Mtime != mtime) continue;
+                entry.Picture.Size = size;
+
+                update.Parameters.Clear();
+                update.Parameters.AddWithValue("$w", size.Width);
+                update.Parameters.AddWithValue("$h", size.Height);
+                update.Parameters.AddWithValue("$v", key.Volume);
+                update.Parameters.AddWithValue("$p", key.Path);
+                update.Parameters.AddWithValue("$size", info.Length);
+                update.Parameters.AddWithValue("$mtime", mtime);
+                try { update.ExecuteNonQuery(); }
+                catch (SqliteException ex) { _logger.LogDebug("Could not cache the size of {Path}: {Msg}", filePath, ex.Message); }
+            }
+            tx.Commit();
+        }
     }
 
     /// <summary>Points cached metadata at the path a file or folder was renamed to.</summary>
@@ -194,7 +249,7 @@ public class ExifCache : IDisposable
     private void LoadEntries()
     {
         using var command = _connection.CreateCommand();
-        command.CommandText = "SELECT volume, path, size, mtime, present, date_taken, lat, lng, camera FROM exif";
+        command.CommandText = "SELECT volume, path, size, mtime, present, date_taken, lat, lng, camera, width, height FROM exif";
         using var reader = command.ExecuteReader();
         while (reader.Read())
         {
@@ -211,7 +266,10 @@ public class ExifCache : IDisposable
                 };
             }
             _entries[(reader.GetString(0), reader.GetString(1))] =
-                new Entry(reader.GetInt64(2), reader.GetInt64(3), data);
+                new Entry(reader.GetInt64(2), reader.GetInt64(3), data, new PictureSizeSlot
+                {
+                    Size = reader.IsDBNull(9) || reader.IsDBNull(10) ? null : new PictureSize(reader.GetInt32(9), reader.GetInt32(10))
+                });
         }
     }
 
@@ -227,7 +285,17 @@ public class ExifCache : IDisposable
         p["$lat"].Value = (object?)data?.GpsCoordinates?.Lat ?? DBNull.Value;
         p["$lng"].Value = (object?)data?.GpsCoordinates?.Lng ?? DBNull.Value;
         p["$camera"].Value = (object?)data?.Camera ?? DBNull.Value;
+        p["$width"].Value = (object?)data?.Size?.Width ?? DBNull.Value;
+        p["$height"].Value = (object?)data?.Size?.Height ?? DBNull.Value;
         _upsertCommand.ExecuteNonQuery();
+    }
+
+    private void AddColumn(string name)
+    {
+        using var check = _connection.CreateCommand();
+        check.CommandText = "SELECT COUNT(*) FROM pragma_table_info('exif') WHERE name = $n";
+        check.Parameters.AddWithValue("$n", name);
+        if (Convert.ToInt64(check.ExecuteScalar()) == 0) Execute($"ALTER TABLE exif ADD COLUMN {name} INTEGER NULL");
     }
 
     private void Execute(string sql)
