@@ -73,6 +73,7 @@ public class ExifCache : IDisposable
         foreach (var name in new[] { "$v", "$p", "$size", "$mtime", "$present", "$date", "$lat", "$lng", "$camera" })
             _upsertCommand.Parameters.Add(name, SqliteType.Text);
 
+        ForgetVideosWithoutLocation();
         LoadEntries();
         _logger.LogInformation("EXIF cache: {Path} ({Rows} entries)", path, _entries.Count);
     }
@@ -189,6 +190,22 @@ public class ExifCache : IDisposable
                 _entries[newKey] = entry;
             }
         }
+    }
+
+    /// <summary>
+    /// Videos cached before <see cref="VideoLocation"/> were never asked where they were
+    /// taken. Dropping their rows, once per database, has the next scan read them again.
+    /// </summary>
+    private void ForgetVideosWithoutLocation()
+    {
+        using var version = _connection.CreateCommand();
+        version.CommandText = "PRAGMA user_version";
+        if (Convert.ToInt64(version.ExecuteScalar()) >= 1) return;
+
+        // Paths are stored in lower case.
+        var videos = string.Join(" OR ", VideoLocation.Extensions.Select(e => $"path LIKE '%{e}'"));
+        Execute($"DELETE FROM exif WHERE lat IS NULL AND ({videos})");
+        Execute("PRAGMA user_version = 1");
     }
 
     private void LoadEntries()

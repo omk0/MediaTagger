@@ -31,7 +31,7 @@ function takenAt(file: MediaFile): string {
   return file.tags.dateTaken ?? file.exif?.dateTaken ?? file.nameDate ?? ''
 }
 
-/** What to remember of a file; null for one without GPS in its EXIF. */
+/** What to remember of a file; null for one the camera wrote no GPS to: EXIF, or a video's own. */
 export function asPlaceSource(file: MediaFile): PlaceSource | null {
   if (!isPoint(file.exif?.gpsCoordinates)) return null
   // A pin moved by hand says better where the photo was taken than the GPS it corrects.

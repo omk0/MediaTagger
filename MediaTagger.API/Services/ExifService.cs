@@ -34,6 +34,10 @@ public class ExifService
                 }
             }
 
+            // Video keeps its location outside EXIF.
+            if (exif.GpsCoordinates == null && VideoLocation.Supports(filePath))
+                exif.GpsCoordinates = VideoLocation.Read(filePath);
+
             exif.DateTaken = ReadCaptureDate(directories);
 
             // Camera
