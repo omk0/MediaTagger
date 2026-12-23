@@ -41,6 +41,7 @@ public sealed class LegacyViewerTests : IAsyncLifetime
         _app.MapGet("/api/settings", () => "the API");
         await _app.StartAsync();
         _http = new HttpClient(new HttpClientHandler { AllowAutoRedirect = false }) { BaseAddress = new Uri($"http://127.0.0.1:{port}") };
+        await Choose(("look", "6"));
     }
 
     public async Task DisposeAsync()
@@ -56,6 +57,9 @@ public sealed class LegacyViewerTests : IAsyncLifetime
         listener.Start();
         return ((IPEndPoint)listener.LocalEndpoint).Port;
     }
+
+    private Task<HttpResponseMessage> Choose(params (string Name, string Value)[] settings) =>
+        _http.PostAsync("/settings", new FormUrlEncodedContent(settings.Select(s => KeyValuePair.Create(s.Name, s.Value))));
 
     private Task<HttpResponseMessage> SignIn(string key) =>
         _http.PostAsync("/login", new FormUrlEncodedContent(new Dictionary<string, string> { ["key"] = key }));
@@ -136,6 +140,9 @@ public sealed class LegacyViewerTests : IAsyncLifetime
         Photo("a", "IMG_20200103_100000.jpg", 2000, 200);
 
         var list = await _http.GetStringAsync("/list?p=" + Uri.EscapeDataString(Path.Combine(_world.Library, "a")));
+        Assert.Contains("width:133.33%;height:100%;left:-16.67%", list);
+        await Choose(("tiles", "whole"));
+        list = await _http.GetStringAsync("/list?p=" + Uri.EscapeDataString(Path.Combine(_world.Library, "a")));
         Assert.Contains("width=\"128\" height=\"96\"", list);
         Assert.Contains("width=\"72\" height=\"96\"", list);
         Assert.Contains("width=\"288\" height=\"29\"", list);
@@ -259,10 +266,66 @@ public sealed class LegacyViewerTests : IAsyncLifetime
     public async Task The_script_and_styles_use_nothing_newer_than_ios_6()
     {
         var script = Regex.Replace(await _http.GetStringAsync("/viewer.js"), @"//[^\n]*", "");
-        Assert.DoesNotMatch(@"=>|`|\b(let|const|class|async|await|of|fetch|Promise)\b|classList|closest|\?\.|\?\?", script);
-        var css = Regex.Replace(await _http.GetStringAsync("/viewer.css"), @"/\*.*?\*/", "", RegexOptions.Singleline);
-        Assert.Equal(Regex.Matches(css, @"-webkit-linear-gradient\(").Count, Regex.Matches(css, @"[^-]linear-gradient\(").Count);
-        Assert.DoesNotMatch(@"flex|grid|calc\(|var\(|\d(vh|vw)\b|object-fit|aspect-ratio|\bgap\b", css);
+        Assert.DoesNotMatch(@"=>|`|\b(let|const|class|async|await|of|fetch|Promise)\b(?!=)|classList|closest|\?\.|\?\?", script);
+        foreach (var file in new[] { "base", "ios6", "ios7" })
+        {
+            var css = Regex.Replace(await _http.GetStringAsync($"/{file}.css"), @"/\*.*?\*/", "", RegexOptions.Singleline);
+            Assert.Equal(css.Count(ch => ch == '{'), css.Count(ch => ch == '}'));
+            Assert.Equal(Regex.Matches(css, @"-webkit-linear-gradient\(").Count, Regex.Matches(css, @"[^-]linear-gradient\(").Count);
+            Assert.DoesNotMatch(@"flex|grid|calc\(|var\(|\d(vh|vw)\b|object-fit|aspect-ratio|\bgap\b", css);
+        }
+    }
+
+    [Fact]
+    public async Task The_first_visit_asks_for_a_look_and_the_device_remembers_it()
+    {
+        using var fresh = new HttpClient(new HttpClientHandler { AllowAutoRedirect = false }) { BaseAddress = _http.BaseAddress };
+        var asked = await fresh.GetAsync("/");
+        Assert.Equal(HttpStatusCode.Unauthorized, asked.StatusCode);
+        var question = await asked.Content.ReadAsStringAsync();
+        Assert.Contains("name=\"look\" value=\"6\"", question);
+        Assert.Contains("name=\"look\" value=\"7\"", question);
+        Assert.DoesNotContain("name=\"key\"", question);
+        // Until it is answered the page goes by the device.
+        Assert.Contains("/ios7.css", question);
+        var old = new HttpRequestMessage(HttpMethod.Get, "/");
+        old.Headers.TryAddWithoutValidation("User-Agent", "Mozilla/5.0 (iPad; CPU OS 6_1_3 like Mac OS X) AppleWebKit/536.26");
+        Assert.Contains("/ios6.css", await (await fresh.SendAsync(old)).Content.ReadAsStringAsync());
+
+        var saved = await fresh.PostAsync("/settings", new FormUrlEncodedContent(new Dictionary<string, string> { ["look"] = "7", ["next"] = "/" }));
+        Assert.Equal("/", saved.Headers.Location?.ToString());
+        Assert.Contains("max-age", Assert.Single(saved.Headers.GetValues("Set-Cookie")));
+        var signIn = await (await fresh.GetAsync("/")).Content.ReadAsStringAsync();
+        Assert.Contains("name=\"key\"", signIn);
+        Assert.Contains("class=\"ios7", signIn);
+    }
+
+    [Fact]
+    public async Task Look_and_theme_change_later_and_only_to_what_there_is()
+    {
+        await SignIn(Key);
+        Assert.Contains("class=\"ios6 tabbed", await _http.GetStringAsync("/settings"));
+        Assert.Equal("/settings", (await Choose(("look", "7"), ("theme", "dark"))).Headers.Location?.ToString());
+        Assert.Contains("class=\"ios7 dark tabbed", await _http.GetStringAsync("/list"));
+        Assert.False((await Choose(("look", "8\"><script>"), ("next", "//evil.example"))).Headers.Contains("Set-Cookie"));
+        Assert.Equal("/settings", (await Choose(("next", "//evil.example"))).Headers.Location?.ToString());
+        Assert.Contains("class=\"ios7 dark tabbed", await _http.GetStringAsync("/"));
+    }
+
+    [Fact]
+    public async Task The_split_view_lists_the_folders_at_the_same_level()
+    {
+        await SignIn(Key);
+        Photo("a", "one.jpg", 40, 30);
+        Photo("b", "two.jpg", 40, 30);
+        string Url(string folder) => "/list?p=" + Uri.EscapeDataString(folder);
+        var inside = await _http.GetStringAsync(Url(Path.Combine(_world.Library, "a")));
+        var pane = inside[inside.IndexOf("id=\"master\"", StringComparison.Ordinal)..inside.IndexOf("id=\"detail\"", StringComparison.Ordinal)];
+        Assert.Contains(Url(Path.Combine(_world.Library, "b")), Links(pane, "/list?"));
+        Assert.Single(Regex.Matches(pane, "class=\"iconed current\""));
+        // Up from a library folder there is only the list of them, never the disk above.
+        Assert.DoesNotContain(Url(Path.GetDirectoryName(_world.Library)!), Links(await _http.GetStringAsync(Url(_world.Library)), "/list?"));
+        Assert.DoesNotContain("id=\"master\"", await _http.GetStringAsync(Url(Path.Combine(_world.Library, "a")) + "&page=1&part=1"));
     }
 
     [Fact]

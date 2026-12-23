@@ -1,0 +1,162 @@
+/* What both looks share: where things are. Colours and surfaces are in ios6.css and ios7.css.
+   For Safari on iOS 6: no flex, grid, calc, variables or viewport units, and gradients
+   written twice, because it knows them only with the -webkit- prefix.
+
+   Sizes in points, as on the devices: bars 44 (32 on a phone held sideways), tab bar 49,
+   rows 44. A phone is up to 699 wide; from 700 it is an iPad upright, from 1000 one held
+   sideways, where the folders stand beside the photos. */
+body { margin: 0; padding: 44px 0 20px; -webkit-text-size-adjust: 100%; -webkit-tap-highlight-color: rgba(0,0,0,0); }
+.tabbed { padding-bottom: 69px; }
+a { text-decoration: none; }
+img { border: 0; }
+i, em { font-style: normal; }
+button { margin: 0; font-family: inherit; cursor: pointer; -webkit-appearance: none; }
+button, input { border-radius: 0; }
+
+/* Bars */
+.nav { position: fixed; left: 0; right: 0; top: 0; z-index: 4; height: 44px; }
+.nav h1 { margin: 0 92px; height: 44px; overflow: hidden; line-height: 44px; text-align: center; text-overflow: ellipsis; white-space: nowrap; }
+.button { position: relative; float: left; white-space: nowrap; -webkit-box-sizing: border-box; box-sizing: border-box; }
+.right { float: right; }
+.back span { display: block; max-width: 68px; overflow: hidden; text-overflow: ellipsis; }
+.bottom { position: fixed; left: 0; right: 0; bottom: 0; z-index: 5; margin: 0; height: 44px; text-align: center; }
+.tabs { position: fixed; left: 0; right: 0; bottom: 0; z-index: 4; height: 49px; overflow: hidden; text-align: center; }
+.tabs a { position: relative; float: left; width: 20%; height: 49px; font-size: 10px; line-height: 12px; }
+.tabs a svg { display: block; margin: 3px auto 1px; }
+.tabs a span { display: block; overflow: hidden; }
+.picking .tabs { display: none; }
+
+/* Lists */
+.group, .plain { padding: 0; list-style: none; }
+.group a, .group button, .plain a { position: relative; display: block; min-height: 22px; padding: 11px 30px 11px 10px; font-size: 17px; line-height: 22px; text-align: left; word-wrap: break-word; }
+.group button { width: 100%; border: 0; background: transparent; -webkit-box-sizing: border-box; box-sizing: border-box; min-height: 44px; }
+.group .iconed a, .plain .iconed a { padding-left: 48px; }
+.group .action a, .group .action button { padding-left: 10px; padding-right: 10px; }
+.group a > b, .plain a > b { position: absolute; top: 50%; -webkit-transform: rotate(45deg); transform: rotate(45deg); }
+.group a > i, .plain a > i { position: absolute; left: 12px; margin-top: 1px; }
+.group button > b { display: none; position: absolute; top: 50%; width: 6px; height: 13px; margin-top: -10px; border: solid; border-width: 0 3px 3px 0; -webkit-transform: rotate(45deg); transform: rotate(45deg); }
+.group .checked button > b { display: block; }
+.option { position: relative; padding: 11px 100px 11px 10px; font-size: 17px; line-height: 22px; }
+.group .switch { position: absolute; top: 50%; width: auto; min-height: 0; padding: 0; }
+.fact { padding: 9px 10px 9px 112px; font-size: 15px; line-height: 20px; word-wrap: break-word; }
+.fact em { float: left; width: 94px; margin-left: -102px; font-size: 13px; text-align: right; }
+.field { display: block; width: 100%; height: 44px; padding: 0 10px; border: 0; background: transparent; font-size: 17px; -webkit-appearance: none; -webkit-box-sizing: border-box; box-sizing: border-box; }
+.count { margin: 0; padding: 14px 10px 18px; font-size: 17px; text-align: center; }
+.tools { padding: 8px 4px 2px; text-align: center; }
+.segments { display: inline-block; margin: 0 3px 6px; overflow: hidden; font-size: 0; vertical-align: top; }
+.segments a { display: inline-block; padding: 0 12px; font-size: 13px; }
+.segments a:first-child { border-left: 0; }
+.search { margin: 0; }
+.search input { display: block; width: 100%; margin: 0; -webkit-appearance: none; -webkit-box-sizing: border-box; box-sizing: border-box; }
+.loading { display: block; padding: 6px 0; text-align: center; }
+.spinner { display: inline-block; width: 20px; height: 20px; vertical-align: middle; -webkit-animation: spin 1s steps(12) infinite; animation: spin 1s steps(12) infinite; }
+@-webkit-keyframes spin { to { -webkit-transform: rotate(360deg); } }
+@keyframes spin { to { transform: rotate(360deg); } }
+
+/* Photos. Four squares across a phone and six or eight across an iPad, as in Photos. */
+.day h3 { position: -webkit-sticky; position: sticky; top: 44px; z-index: 2; margin: 0; padding: 0 12px; }
+.tiles { overflow: hidden; line-height: 0; }
+.tile { position: relative; display: block; }
+.picture { display: block; }
+.square .tile { float: left; width: 25%; -webkit-box-sizing: border-box; box-sizing: border-box; }
+.square .picture { position: relative; overflow: hidden; padding-top: 100%; }
+.square img { position: absolute; left: 0; top: 0; max-width: none; }
+#files .tiles { padding: 2px; }
+#files.square .tiles { padding: 0; }
+.tile { display: inline-block; margin: 2px; max-width: 98%; vertical-align: top; }
+.square .tile { margin: 0; max-width: none; }
+.tile img { display: block; max-width: 100%; }
+.square .tile img { max-width: none; }
+.play { position: absolute; left: 50%; top: 50%; width: 0; height: 0; margin: -10px 0 0 -7px; border-style: solid; border-width: 10px 0 10px 17px; border-color: transparent transparent transparent #fff; }
+.check { display: none; }
+.on .check { display: block; position: absolute; left: 0; right: 0; top: 0; bottom: 0; background: rgba(255,255,255,.35); }
+.on .check:before, .on .check:after { content: ''; position: absolute; }
+
+/* Photos to save */
+.print { padding: 8px 8px 4px; text-align: center; }
+.print img { max-width: 100%; vertical-align: top; }
+.print p { margin: 6px 0; font-size: 13px; line-height: 17px; word-wrap: break-word; }
+
+/* One photo */
+.view { padding: 0 0 64px; }
+.view .stage { overflow: hidden; padding: 45px 0; text-align: center; line-height: 0; }
+.view .stage img, .view .stage video { max-width: 100%; }
+.view .stage img { height: auto; }
+.view .nav { position: absolute; }
+.view .nav, .view .bottom { -webkit-transition: opacity .3s; transition: opacity .3s; }
+.bare .nav, .bare .bottom { opacity: 0; pointer-events: none; }
+.arrow { display: inline-block; width: 90px; height: 44px; }
+.arrow i { display: inline-block; }
+span.arrow { opacity: .3; }
+
+/* The first visit */
+.choices { margin: 0; text-align: center; }
+.choice { display: inline-block; width: 144px; margin: 4px 2px; padding: 0; border: 0; background: transparent; vertical-align: top; }
+.phone { display: block; position: relative; width: 116px; height: 174px; margin: 0 auto 8px; overflow: hidden; border: 5px solid #111; border-top-width: 14px; border-bottom-width: 16px; border-radius: 14px; }
+.phone span { display: block; overflow: hidden; text-align: left; }
+.phone .p-nav { height: 24px; font-size: 12px; line-height: 24px; text-align: center; }
+.phone .p-tabs { position: absolute; left: 0; right: 0; bottom: 0; height: 22px; }
+.choice strong { display: block; font-size: 17px; }
+.choice em { display: block; margin-top: 2px; font-size: 13px; line-height: 16px; }
+.look6 .phone { background: #c5ccd4; font-weight: bold; }
+.look6 .p-nav { color: #fff; border-bottom: 1px solid #2d3642; background: #6d84a2; background-image: -webkit-linear-gradient(top, #b0bccd 0%, #889bb3 50%, #8195af 50%, #6d84a2 100%); background-image: linear-gradient(to bottom, #b0bccd 0%, #889bb3 50%, #8195af 50%, #6d84a2 100%); text-shadow: 0 -1px 0 rgba(0,0,0,.5); }
+.look6 .p-row { margin: 0 6px; padding: 0 6px; height: 24px; border: 1px solid #a9abae; border-top: 0; background: #fff; color: #000; font-size: 11px; line-height: 24px; }
+.look6 .p-nav + .p-row { margin-top: 8px; border-top: 1px solid #a9abae; border-radius: 6px 6px 0 0; }
+.look6 .p-row + .p-row + .p-row { border-radius: 0 0 6px 6px; }
+.look6 .p-tabs { background: #000; background-image: -webkit-linear-gradient(top, #434343 0%, #1c1c1c 50%, #000 50%, #000 100%); background-image: linear-gradient(to bottom, #434343 0%, #1c1c1c 50%, #000 50%, #000 100%); }
+.look7 .phone { border-color: #e4e4e6; background: #efeff4; box-shadow: 0 0 0 1px #aaa; }
+.look7 .p-nav { border-bottom: 1px solid #c8c7cc; background: #f8f8f8; color: #000; }
+.look7 .p-row { padding: 0 8px; height: 24px; border-bottom: 1px solid #dcdbe0; background: #fff; color: #000; font-size: 11px; line-height: 24px; }
+.look7 .p-nav + .p-row { margin-top: 12px; border-top: 1px solid #dcdbe0; }
+.look7 .p-tabs { border-top: 1px solid #c8c7cc; background: #f8f8f8; }
+
+/* The folders of the split view: nowhere on a phone */
+#master, .aside { display: none; }
+
+/* A phone held sideways has lower bars. */
+@media (max-width: 699px) and (orientation: landscape) {
+  body { padding-top: 32px; }
+  .view { padding-top: 0; }
+  .nav, .nav h1 { height: 32px; line-height: 32px; }
+  .day h3 { top: 32px; }
+}
+@media (min-width: 480px) {
+  .square .tile { width: 16.6666%; }
+  .nav h1 { margin: 0 130px; }
+  .back span { max-width: 100px; }
+}
+@media (min-width: 560px) { .square .tile { width: 14.2857%; } }
+@media (min-width: 700px) {
+  .square .tile { width: 16.6666%; }
+  .nav h1 { margin: 0 200px; }
+  .back span { max-width: 170px; }
+  .tabs a { float: none; display: inline-block; width: 76px; margin: 0 17px; }
+  .phone { -webkit-transform: none; }
+  .choices { padding-top: 20px; }
+  .choice { width: 200px; }
+}
+/* Upright, the folders are a popover under the button that opens them. */
+@media (min-width: 700px) and (max-width: 999px) {
+  .popped #master { display: block; position: fixed; left: 8px; top: 52px; z-index: 8; width: 320px; padding: 6px; }
+  .popped #master:before { content: ''; position: absolute; left: 28px; top: -10px; width: 0; height: 0; border-style: solid; border-width: 0 11px 11px 11px; border-color: transparent; }
+  .popped #master .nav { position: relative; z-index: 1; }
+  .popped #master .plain { max-height: 560px; overflow-y: scroll; -webkit-overflow-scrolling: touch; }
+  .popped #master .plain a { min-height: 22px; }
+  #veil { position: fixed; left: 0; right: 0; top: 0; bottom: 0; z-index: 7; }
+}
+@media (min-width: 1000px) {
+  .square .tile { width: 12.5%; }
+  .split .square .tile { width: 16.6666%; }
+  .split #master { display: block; position: fixed; left: 0; top: 0; bottom: 49px; z-index: 3; width: 320px; }
+  .picking #master { bottom: 0; }
+  #master .nav { position: absolute; }
+  #master .nav h1 { margin: 0 100px; }
+  #master .back span { max-width: 76px; }
+  #master .plain { position: absolute; left: 0; right: 0; top: 44px; bottom: 0; overflow-y: scroll; -webkit-overflow-scrolling: touch; }
+  .split #detail { margin-left: 321px; }
+  .split #detail .nav, .split #detail .bottom { left: 321px; }
+  /* They are in plain sight on the left. */
+  .split #detail .back, .split #detail .folders { display: none; }
+  .split .aside { display: block; padding-top: 120px; }
+}
+@media (min-width: 1300px) { .square .tile { width: 10%; } .split .square .tile { width: 12.5%; } }

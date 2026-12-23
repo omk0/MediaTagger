@@ -3,6 +3,7 @@ using System.IO.Compression;
 using System.Security.Cryptography;
 using System.Text;
 using System.Text.Encodings.Web;
+using System.Text.RegularExpressions;
 using System.Text.Unicode;
 using MediaTagger.API.Models;
 using Microsoft.AspNetCore.Http.Features;
@@ -12,8 +13,8 @@ namespace MediaTagger.API.Services;
 
 /// <summary>
 /// Looking through the library in a browser too old for the React page (Safari on iOS 6):
-/// plain pages made here, on a port of their own, that look the way iOS 6 did. It only
-/// shows and hands out copies. Nothing on this port changes a file or a tag, and the API
+/// plain pages made here, on a port of their own, that look the way iOS 6 or iOS 7 did.
+/// It only shows and hands out copies. Nothing on this port changes a file or a tag, and the API
 /// itself does not answer on it.
 /// </summary>
 public sealed class LegacyViewer
@@ -51,12 +52,26 @@ public sealed class LegacyViewer
     };
     // Escapes what HTML needs and leaves Ukrainian readable.
     private static readonly HtmlEncoder Html = HtmlEncoder.Create(UnicodeRanges.All);
-    private static readonly byte[] Css = Asset("viewer.css");
-    private static readonly byte[] Script = Asset("viewer.js");
+    private static readonly Dictionary<string, (byte[] Content, string Type)> Assets = new()
+    {
+        ["/base.css"] = (Asset("base.css"), "text/css; charset=utf-8"),
+        ["/ios6.css"] = (Asset("ios6.css"), "text/css; charset=utf-8"),
+        ["/ios7.css"] = (Asset("ios7.css"), "text/css; charset=utf-8"),
+        ["/viewer.js"] = (Asset("viewer.js"), "application/javascript; charset=utf-8"),
+        ["/apple-touch-icon.png"] = (Asset("apple-touch-icon.png"), "image/png")
+    };
     private static readonly string AssetVersion =
-        Convert.ToHexString(SHA256.HashData(Css.Concat(Script).ToArray()))[..12];
+        Convert.ToHexString(SHA256.HashData(Assets.Values.SelectMany(a => a.Content).ToArray()))[..12];
 
-    private static readonly string ScriptTag = $"<script src=\"/viewer.js?{AssetVersion}\"></script>";
+    // Tab bar pictures, 30 by 30. Drawn in the page, so they take the colour of the look.
+    private static readonly Dictionary<string, string> Glyphs = new()
+    {
+        ["photos"] = "M3 6h24v18H3zM5.5 8.5v11l6-6 4.5 4.5 3-3 5.5 5.5v-12zM20 10a2 2 0 1 0 .01 0z",
+        ["folders"] = "M3 7q0-2 2-2h6l3 3h11q2 0 2 2v13q0 2-2 2H5q-2 0-2-2z",
+        ["favorites"] = "M15 26C6 19 3 15.500 3 11a6 6 0 0 1 12-2.500A6 6 0 0 1 27 11c0 4.500-3 8-12 15z",
+        ["search"] = "M13 4a9 9 0 1 0 5.200 16.300l5.800 5.700 2.200-2.200-5.700-5.800A9 9 0 0 0 13 4zm0 3a6 6 0 1 1 0 12 6 6 0 0 1 0-12z",
+        ["settings"] = "M13 3h4l.7 3.200 2.300 1 2.800-1.800 2.800 2.800-1.800 2.800 1 2.300 3.200.7v4l-3.200.7-1 2.300 1.800 2.800-2.800 2.800-2.800-1.800-2.300 1-.7 3.200h-4l-.7-3.200-2.300-1-2.800 1.800-2.800-2.800 1.800-2.800-1-2.300L2 18v-4l3.200-.7 1-2.300-1.800-2.800 2.800-2.800 2.800 1.800 2.300-1zM15 11a5 5 0 1 0 .01 0z"
+    };
 
     private readonly FileSystemService _files;
     private readonly LibraryScope _scope;
@@ -101,6 +116,8 @@ public sealed class LegacyViewer
     private Task Route(HttpContext ctx, string? key, byte[]? certificate)
     {
         var path = ctx.Request.Path.Value ?? "/";
+        // How the pages look is not a secret, and it is asked before the key.
+        if (path == "/settings" && HttpMethods.IsPost(ctx.Request.Method)) return SaveLook(ctx);
         if (path == "/login" && HttpMethods.IsPost(ctx.Request.Method)) return Login(ctx, key, certificate != null);
         // Picked files come in a form because an address cannot hold hundreds of paths.
         var picked = path == "/save" && HttpMethods.IsPost(ctx.Request.Method);
@@ -110,26 +127,27 @@ public sealed class LegacyViewer
             return Task.CompletedTask;
         }
 
-        switch (path)
-        {
-            case "/viewer.css": return Static(ctx, Css, "text/css; charset=utf-8");
-            case "/viewer.js": return Static(ctx, Script, "application/javascript; charset=utf-8");
-            // Only the public half; the device needs it before it trusts this address.
-            case "/certificate.cer" when certificate != null:
-                return Results.Bytes(certificate, "application/x-x509-ca-cert").ExecuteAsync(ctx);
-        }
+        if (Assets.TryGetValue(path, out var asset)) return Static(ctx, asset.Content, asset.Type);
+        // Only the public half; the device needs it before it trusts this address.
+        if (path == "/certificate.cer" && certificate != null)
+            return Results.Bytes(certificate, "application/x-x509-ca-cert").ExecuteAsync(ctx);
 
         var file = ctx.Request.Query["f"].ToString();
         // iOS plays a video in another process, which may come without the page's cookie.
         var signed = path == "/video" && key != null
             && Same(ctx.Request.Query["s"].ToString(), Sign(key, "video:" + file));
-        if (key != null && !signed && !Same(ctx.Request.Cookies[CookieName], Sign(key, "session")))
+        var known = key == null || signed || Same(ctx.Request.Cookies[CookieName], Sign(key, "session"));
+        if (!Look.IsChosen(ctx) && path is "/" or "/list" or "/view" or "/search" or "/settings")
+            return Welcome(ctx, known ? StatusCodes.Status200OK : StatusCodes.Status401Unauthorized);
+        if (!known)
             return LoginPage(ctx, StatusCodes.Status401Unauthorized, null, certificate != null);
 
         return path switch
         {
             "/" => Home(ctx),
             "/list" => List(ctx),
+            "/search" => Search(ctx),
+            "/settings" => Settings(ctx, certificate != null),
             "/view" => View(ctx, file, key, certificate != null),
             "/save" => picked ? SavePicked(ctx) : SaveListing(ctx),
             "/img" => Picture(ctx, file),
@@ -143,18 +161,20 @@ public sealed class LegacyViewer
 
     private Task Home(HttpContext ctx)
     {
-        var page = Nav("MediaTagger");
-        page.Append("<form class=\"search\" action=\"/list\" method=\"get\"><input type=\"search\" name=\"q\" ")
-            .Append("placeholder=\"Ім’я, місце, альбом, файл\"></form>");
-        page.Append("<ul class=\"group\">");
-        Row(page, "/list", "Усі фото й відео", "photos");
-        Row(page, new Listing(null, false, null, true, false).Url(), "Улюблені", "heart");
-        page.Append("</ul><h2>Папки</h2><ul class=\"group\">");
+        var page = Nav("Папки").Append("<ul class=\"group\">");
         foreach (var root in _scope.Roots())
             Row(page, new Listing(root, false, null, false, false).Url(), FolderName(root), "folder");
         page.Append("</ul>");
-        return Page(ctx, "MediaTagger", page);
+        return Page(ctx, "MediaTagger", page, tab: "folders");
     }
+
+    private static Task Search(HttpContext ctx) =>
+        Page(ctx, "Пошук", SearchBar(Nav("Пошук"), "")
+            .Append("<p class=\"note\">Шукає за іменем, місцем, компанією, альбомом і назвою файлу.</p>"), tab: "search");
+
+    private static StringBuilder SearchBar(StringBuilder page, string text) =>
+        page.Append("<form class=\"search\" action=\"/list\" method=\"get\"><input type=\"search\" name=\"q\" autocorrect=\"off\" ")
+            .Append("placeholder=\"Пошук\" value=\"").Append(E(text)).Append("\"></form>");
 
     private async Task List(HttpContext ctx)
     {
@@ -166,13 +186,74 @@ public sealed class LegacyViewer
         var number = Math.Clamp(Number(ctx.Request.Query["page"]), 1, pages);
         var shown = files.Skip((number - 1) * PageSize).Take(PageSize).ToList();
         var sizes = await SizesOf(shown, ctx.RequestAborted);
+        var folders = listing.Folder != null && !listing.Deep && number == 1
+            ? SubFolders(listing.Folder) : new List<string>();
+        var square = Look.Of(ctx).Square;
 
-        var parent = listing.Folder == null ? null : Path.GetDirectoryName(Path.TrimEndingDirectorySeparator(listing.Folder));
-        var up = parent != null && _scope.Allows(parent);
-        var page = Nav(Title(listing),
-            up ? new Listing(parent, false, null, false, listing.Oldest).Url() : "/", up ? FolderName(parent!) : "Початок",
+        // The script takes the blocks "less", "files" and "more" out of the next page and
+        // puts them into this one; without it the links simply open that page.
+        var blocks = new StringBuilder("<div id=\"less\">");
+        if (number > 1)
+        {
+            blocks.Append("<ul class=\"group\">");
+            Row(blocks, listing.Url("/list", ("page", $"{number - 1}")), "Показати попередні", null, "action");
+            blocks.Append("</ul>");
+        }
+        else if (folders.Count > 0)
+        {
+            blocks.Append("<ul class=\"group folders\">");
+            foreach (var folder in folders)
+                Row(blocks, new Listing(folder, false, null, false, listing.Oldest).Url(), FolderName(folder), "folder");
+            blocks.Append("</ul>");
+        }
+        blocks.Append("</div><div id=\"files\"").Append(square ? " class=\"square\"" : "").Append('>');
+        DateTime? day = null;
+        foreach (var file in shown)
+        {
+            if (day != file.Date.Date)
+            {
+                if (day != null) blocks.Append("</div></div>");
+                day = file.Date.Date;
+                blocks.Append("<div class=\"day\"><h3>").Append(DayLabel(file.Date)).Append("</h3><div class=\"tiles\">");
+            }
+            Tile(blocks, file, listing, sizes, square);
+        }
+        if (day != null) blocks.Append("</div></div>");
+        blocks.Append("</div><div id=\"more\">");
+        if (number < pages)
+        {
+            blocks.Append("<ul class=\"group\">");
+            Row(blocks, listing.Url("/list", ("page", $"{number + 1}")), "Показати ще", null, "action");
+            blocks.Append("</ul>");
+        }
+        else if (files.Count > 0)
+        {
+            // The line Photos ends an album with.
+            var videos = files.Count(f => f.Type == "video");
+            blocks.Append($"<p class=\"count\">{files.Count - videos} фото, {videos} відео</p>");
+        }
+        else if (folders.Count == 0) blocks.Append("<p class=\"count\">Фото й відео тут немає</p>");
+        // Its folders are in the left pane then, so this side would be empty.
+        else blocks.Append("<p class=\"count aside\">Виберіть папку ліворуч</p>");
+        blocks.Append("</div>");
+
+        if (ctx.Request.Query.ContainsKey("part"))
+        {
+            await Page(ctx, Title(listing), blocks);
+            return;
+        }
+
+        var parent = Parent(listing.Folder);
+        var pick = files.Count > 0
             // The script shows it: picking on the page needs one.
-            files.Count > 0 ? "<a class=\"button right\" id=\"pick\" href=\"#\" style=\"display:none\">Вибрати</a>" : "");
+            ? "<a class=\"button right\" id=\"pick\" href=\"#\" style=\"display:none\">Вибрати</a>" : "";
+        var page = new StringBuilder();
+        if (listing.Folder != null) Master(page, listing, folders);
+        page.Append("<div id=\"detail\">");
+        page.Append(listing.Folder == null ? Nav(Title(listing), right: pick)
+            : Nav(Title(listing), parent != null ? new Listing(parent, false, null, false, listing.Oldest).Url() : "/",
+                parent != null ? FolderName(parent) : "Папки", pick));
+        if (listing.Query != null) SearchBar(page, listing.Query);
 
         page.Append("<div class=\"tools\"><div class=\"segments\">");
         Segment(page, listing with { Oldest = false }, "Нові", !listing.Oldest);
@@ -185,73 +266,63 @@ public sealed class LegacyViewer
             Segment(page, listing with { Deep = true }, "З підпапками", listing.Deep);
             page.Append("</div>");
         }
-        page.Append("</div>");
-
-        // The script takes the blocks "less", "files" and "more" out of the next page and
-        // puts them into this one; without it the links simply open that page.
-        var folders = listing.Folder != null && !listing.Deep && number == 1
-            ? SubFolders(listing.Folder) : new List<string>();
-        page.Append("<div id=\"less\">");
-        if (number > 1)
-        {
-            page.Append("<ul class=\"group\">");
-            Row(page, listing.Url("/list", ("page", $"{number - 1}")), "Показати попередні", null, "action");
-            page.Append("</ul>");
-        }
-        else if (folders.Count > 0)
-        {
-            page.Append("<ul class=\"group\">");
-            foreach (var folder in folders)
-                Row(page, new Listing(folder, false, null, false, listing.Oldest).Url(), FolderName(folder), "folder");
-            page.Append("</ul>");
-        }
-        page.Append("</div><div id=\"files\">");
-        if (files.Count == 0 && folders.Count == 0) page.Append("<p class=\"note\">Фото й відео тут немає.</p>");
-        DateTime? day = null;
-        foreach (var file in shown)
-        {
-            if (day != file.Date.Date)
-            {
-                if (day != null) page.Append("</div></div>");
-                day = file.Date.Date;
-                page.Append("<div class=\"day\"><h3>").Append(DayLabel(file.Date)).Append("</h3><div class=\"tiles\">");
-            }
-            Tile(page, file, listing, sizes);
-        }
-        if (day != null) page.Append("</div></div>");
-        page.Append("</div><div id=\"more\">");
+        page.Append("</div>").Append(blocks);
         if (files.Count > 0)
         {
-            var last = Math.Min(number * PageSize, files.Count);
-            page.Append("<ul class=\"group\">");
-            if (number < pages)
-                Row(page, listing.Url("/list", ("page", $"{number + 1}")),
-                    $"Показати ще {Math.Min(PageSize, files.Count - last)}", null, "action");
-            Row(page, listing.Url("/save"), $"Зберегти всі ({files.Count})", null, "action");
-            page.Append($"</ul><p class=\"note\">{last} з {files.Count}</p>");
+            var all = E(listing.Url("/save"));
+            page.Append($"<noscript><p class=\"note\"><a href=\"{all}\">Зберегти всі ({files.Count})</a></p></noscript>")
+                .Append("<form class=\"bottom\" id=\"tray\" action=\"/save\" method=\"post\" style=\"display:none\" ")
+                .Append($"data-all=\"{all}\" data-count=\"{files.Count}\"><input type=\"hidden\" name=\"back\" value=\"")
+                .Append(E(listing.Url("/list", ("page", $"{number}")))).Append("\"><div id=\"picked\"></div>")
+                .Append("<a class=\"button\" id=\"pick-all\" href=\"#\">Усі показані</a>")
+                .Append("<button class=\"button blue right\" id=\"pick-save\" type=\"submit\">Зберегти</button></form>");
         }
         page.Append("</div>");
-
-        page.Append("<form class=\"bottom\" id=\"tray\" action=\"/save\" method=\"post\" style=\"display:none\">")
-            .Append("<input type=\"hidden\" name=\"back\" value=\"").Append(E(listing.Url("/list", ("page", $"{number}")))).Append("\">")
-            .Append("<div id=\"picked\"></div><a class=\"button\" id=\"pick-all\" href=\"#\">Усі показані</a>")
-            .Append("<button class=\"button blue right\" id=\"pick-save\" type=\"submit\">Зберегти</button></form>");
-        page.Append(ScriptTag);
-        await Page(ctx, Title(listing), page, "list");
+        await Page(ctx, Title(listing), page, listing.Folder != null ? "list split" : "list",
+            listing.Folder != null ? "folders" : listing.Query != null ? "search" : listing.Favorites ? "favorites" : "photos");
     }
 
-    private static void Tile(StringBuilder page, MediaFile file, Listing listing, Dictionary<string, PictureSize> sizes)
+    /// <summary>
+    /// The left side of the iPad's split view: the folders at this level. Held sideways it is
+    /// always there; upright it opens as a popover from the back button. A phone never shows it.
+    /// </summary>
+    private void Master(StringBuilder page, Listing listing, List<string> folders)
+    {
+        var level = folders.Count > 0 ? listing.Folder : Parent(listing.Folder);
+        var items = folders.Count > 0 ? folders : level != null ? SubFolders(level) : _scope.Roots().ToList();
+        var above = Parent(level);
+        page.Append("<div id=\"master\">").Append(level == null ? Nav("Папки", id: "")
+            : Nav(FolderName(level), above != null ? new Listing(above, false, null, false, listing.Oldest).Url() : "/",
+                above != null ? FolderName(above) : "Папки", id: ""));
+        page.Append("<ul class=\"plain\">");
+        foreach (var item in items)
+            Row(page, new Listing(item, false, null, false, listing.Oldest).Url(), FolderName(item), "folder",
+                StoredPath.Same(item, listing.Folder!) ? "current" : null);
+        page.Append("</ul></div>");
+    }
+
+    /// <summary>The folder above, unless that is outside the library.</summary>
+    private string? Parent(string? folder)
+    {
+        var parent = folder == null ? null : Path.GetDirectoryName(Path.TrimEndingDirectorySeparator(folder));
+        return parent != null && _scope.Allows(parent) ? parent : null;
+    }
+
+    private static void Tile(StringBuilder page, MediaFile file, Listing listing, Dictionary<string, PictureSize> sizes,
+        bool square)
     {
         page.Append("<a class=\"tile\" id=\"").Append(Anchor(file.FilePath)).Append("\" data-f=\"").Append(E(file.FilePath))
-            .Append("\" href=\"").Append(E(listing.Url("/view", ("f", file.FilePath)))).Append("\"><img src=\"")
+            .Append("\" href=\"").Append(E(listing.Url("/view", ("f", file.FilePath)))).Append("\"><span class=\"picture\"><img src=\"")
             .Append(E(PictureUrl(file.FilePath, file.Modified, TileSize))).Append('"');
-        if (sizes.TryGetValue(file.FilePath, out var size))
+        var known = sizes.TryGetValue(file.FilePath, out var size);
+        if (square) page.Append($" style=\"{SquareCrop(known ? size : null)}\"");
+        else if (known)
         {
-            var (width, height) = TileBox(size);
+            var (width, height) = TileBox(size!);
             page.Append($" width=\"{width}\" height=\"{height}\"");
         }
         else page.Append($" height=\"{TileHeight}\"");
-        page.Append(" alt=\"").Append(E(file.FileName)).Append("\">");
+        page.Append(" alt=\"").Append(E(file.FileName)).Append("\"></span>");
         if (file.Type == "video") page.Append("<span class=\"play\"></span>");
         page.Append("<span class=\"check\"></span></a>");
     }
@@ -263,6 +334,20 @@ public sealed class LegacyViewer
         return width <= TileMaxWidth
             ? (Math.Max(1, (int)Math.Round(width)), TileHeight)
             : (TileMaxWidth, Math.Max(1, (int)Math.Round((double)TileMaxWidth * size.Height / size.Width)));
+    }
+
+    /// <summary>
+    /// Centres the picture in a square and lets the sides run over. Written out for each one,
+    /// because the browsers this is for have no object-fit.
+    /// </summary>
+    public static string SquareCrop(PictureSize? size)
+    {
+        static string Percent(double value) => value.ToString("0.##", CultureInfo.InvariantCulture) + "%";
+        if (size == null || size.Width == size.Height) return "width:100%;height:100%";
+        var ratio = (double)size.Width / size.Height;
+        return ratio > 1
+            ? $"width:{Percent(ratio * 100)};height:100%;left:{Percent((1 - ratio) * 50)}"
+            : $"width:100%;height:{Percent(100 / ratio)};top:{Percent((1 - 1 / ratio) * 50)}";
     }
 
     private async Task View(HttpContext ctx, string path, string? key, bool offerCertificate)
@@ -330,8 +415,107 @@ public sealed class LegacyViewer
             page.Append("</p>");
         }
         else page.Append("<p class=\"note\">Safari не відтворює відео цього формату, тож тут лише кадр.</p>");
-        page.Append(ScriptTag);
-        await Page(ctx, file.FileName, page, "view");
+        await Page(ctx, file.FileName, page, "view", zoom: true);
+    }
+
+    // ── Look ─────────────────────────────────────────────────────────────────
+
+    /// <summary>How the pages look on this device. It is kept there, in cookies, and nowhere else.</summary>
+    private sealed record Look(bool Flat, bool Dark, bool Square)
+    {
+        public const string LookCookie = "mediatagger_look", ThemeCookie = "mediatagger_theme", TilesCookie = "mediatagger_tiles";
+
+        public static bool IsChosen(HttpContext ctx) => ctx.Request.Cookies[LookCookie] is "6" or "7";
+
+        public static Look Of(HttpContext ctx) => new(
+            IsChosen(ctx) ? ctx.Request.Cookies[LookCookie] == "7" : !IsOldSystem(ctx),
+            ctx.Request.Cookies[ThemeCookie] == "dark",
+            ctx.Request.Cookies[TilesCookie] != "whole");
+
+        /// <summary>iOS 6 and before call themselves "CPU iPhone OS 6_1 like Mac OS X", on an iPad "CPU OS 6_1".</summary>
+        public static bool IsOldSystem(HttpContext ctx) =>
+            Regex.Match(ctx.Request.Headers.UserAgent.ToString(), @"\bOS (\d+)_") is { Success: true } match
+            && Number(match.Groups[1].Value) < 7;
+    }
+
+    /// <summary>Stores one choice and goes back to the page it was made on.</summary>
+    private static async Task SaveLook(HttpContext ctx)
+    {
+        if (ctx.Features.Get<IHttpMaxRequestBodySizeFeature>() is { IsReadOnly: false } limit)
+            limit.MaxRequestBodySize = MaxLoginBytes;
+        IFormCollection form;
+        try { form = await ctx.Request.ReadFormAsync(ctx.RequestAborted); }
+        catch (Exception ex) when (ex is InvalidOperationException or InvalidDataException or BadHttpRequestException)
+        {
+            ctx.Response.StatusCode = StatusCodes.Status400BadRequest;
+            return;
+        }
+
+        void Keep(string field, string cookie, params string[] allowed)
+        {
+            var value = form[field].ToString();
+            if (allowed.Contains(value)) ctx.Response.Cookies.Append(cookie, value, DeviceCookie(ctx));
+        }
+        Keep("look", Look.LookCookie, "6", "7");
+        Keep("theme", Look.ThemeCookie, "light", "dark");
+        Keep("tiles", Look.TilesCookie, "square", "whole");
+        var next = form["next"].ToString();
+        // The first visit goes on to the start; nothing else may send the browser anywhere.
+        ctx.Response.Redirect(next == "/" ? "/" : "/settings");
+    }
+
+    private static CookieOptions DeviceCookie(HttpContext ctx) => new()
+    {
+        HttpOnly = true, Secure = ctx.Request.IsHttps, SameSite = SameSiteMode.Lax,
+        Path = "/", MaxAge = TimeSpan.FromDays(365), Expires = DateTimeOffset.UtcNow.AddDays(365)
+    };
+
+    /// <summary>The first visit: which of the two looks to use. Asked once, before anything else.</summary>
+    private static Task Welcome(HttpContext ctx, int status)
+    {
+        ctx.Response.StatusCode = status;
+        var old = Look.IsOldSystem(ctx);
+        var page = Nav("MediaTagger").Append("<h2 class=\"ask\">Який вигляд вам більше до вподоби?</h2>")
+            .Append("<form class=\"choices\" action=\"/settings\" method=\"post\"><input type=\"hidden\" name=\"next\" value=\"/\">");
+        void Choice(string value, string name, string about)
+        {
+            page.Append($"<button class=\"choice look{value}\" type=\"submit\" name=\"look\" value=\"{value}\"><span class=\"phone\">")
+                .Append("<span class=\"p-nav\">Папки</span><span class=\"p-row\">Відпустка</span><span class=\"p-row\">Родина</span>")
+                .Append("<span class=\"p-row\">Котики</span><span class=\"p-tabs\"></span></span><strong>")
+                .Append(name).Append("</strong><em>").Append(about).Append("</em></button>");
+        }
+        Choice("6", "iOS 6", "Об’ємні кнопки й текстури");
+        Choice("7", "iOS 7–9", "Плаский і світлий");
+        page.Append("</form><p class=\"note\">").Append(old ? "Ваш пристрій виглядає як iOS 6. " : "")
+            .Append("Змінити можна будь-коли в параметрах.</p>");
+        return Page(ctx, "MediaTagger", page, "welcome");
+    }
+
+    private static Task Settings(HttpContext ctx, bool offerCertificate)
+    {
+        var look = Look.Of(ctx);
+        var page = Nav("Параметри").Append("<form action=\"/settings\" method=\"post\"><h2>Вигляд</h2><ul class=\"group\">");
+        void Option(string value, string text, bool on) =>
+            page.Append(on ? "<li class=\"checked\">" : "<li>").Append($"<button type=\"submit\" name=\"look\" value=\"{value}\">")
+                .Append(text).Append("<b></b></button></li>");
+        void Switch(string name, string text, bool on, string whenOn, string whenOff) =>
+            page.Append("<li class=\"option\">").Append(text).Append($"<button class=\"switch{(on ? " on" : "")}\" type=\"submit\" ")
+                .Append($"name=\"{name}\" value=\"{(on ? whenOff : whenOn)}\" title=\"{text}: {(on ? "увімкнено" : "вимкнено")}\"><i></i></button></li>");
+        Option("6", "iOS 6", !look.Flat);
+        Option("7", "iOS 7–9", look.Flat);
+        page.Append("</ul><ul class=\"group\">");
+        Switch("theme", "Темна тема", look.Dark, "dark", "light");
+        Switch("tiles", "Квадратні мініатюри", look.Square, "square", "whole");
+        page.Append("</ul></form><p class=\"note\">Без квадратних мініатюр фото у списку видно цілими. Параметри зберігаються лише на цьому пристрої.</p>");
+        page.Append("<h2>Як застосунок</h2><p class=\"note\">У Safari натисніть кнопку «Поділитися» й виберіть «На початковий екран»: ")
+            .Append("сторінка відкриватиметься з іконки на весь екран.</p>");
+        if (offerCertificate)
+        {
+            page.Append("<ul class=\"group\">");
+            Row(page, "/certificate.cer", "Встановити сертифікат");
+            page.Append("</ul><p class=\"note\">Потрібен для відео і для запуску з початкового екрана.</p>");
+        }
+        return Page(ctx, "Параметри", page, tab: "settings");
     }
 
     // ── Saving ───────────────────────────────────────────────────────────────
@@ -586,11 +770,7 @@ public sealed class LegacyViewer
                 return;
             }
             // Derived from the key, not the key itself: a new key signs every device out.
-            ctx.Response.Cookies.Append(CookieName, Sign(key, "session"), new CookieOptions
-            {
-                HttpOnly = true, Secure = ctx.Request.IsHttps, SameSite = SameSiteMode.Lax,
-                Path = "/", MaxAge = TimeSpan.FromDays(365), Expires = DateTimeOffset.UtcNow.AddDays(365)
-            });
+            ctx.Response.Cookies.Append(CookieName, Sign(key, "session"), DeviceCookie(ctx));
         }
         ctx.Response.Redirect("/");
     }
@@ -629,9 +809,10 @@ public sealed class LegacyViewer
         page.Append("<a").Append(attributes).Append(" href=\"").Append(E(url)).Append("\">").Append(E(text)).Append("</a> ");
 
     /// <summary>The bar at the top: where Back leads, the title, and an optional button on the right.</summary>
-    private static StringBuilder Nav(string title, string? back = null, string backText = "", string right = "")
+    private static StringBuilder Nav(string title, string? back = null, string backText = "", string right = "",
+        string id = "bar")
     {
-        var page = new StringBuilder("<div class=\"nav\" id=\"bar\">");
+        var page = new StringBuilder(id.Length > 0 ? $"<div class=\"nav\" id=\"{id}\">" : "<div class=\"nav\">");
         if (back != null)
             page.Append("<a class=\"button back\" href=\"").Append(E(back)).Append("\"><b></b><span>").Append(E(backText)).Append("</span></a>");
         return page.Append(right).Append("<h1>").Append(E(title)).Append("</h1></div>");
@@ -639,9 +820,10 @@ public sealed class LegacyViewer
 
     private static void Row(StringBuilder page, string url, string text, string? icon = null, string? kind = null)
     {
-        page.Append(kind == null ? "<li>" : $"<li class=\"{kind}\">").Append("<a href=\"").Append(E(url)).Append("\">");
+        var css = icon != null ? $"iconed {kind}".TrimEnd() : kind;
+        page.Append(css == null ? "<li>" : $"<li class=\"{css}\">").Append("<a href=\"").Append(E(url)).Append("\">");
         if (icon != null) page.Append($"<i class=\"{icon}\"></i>");
-        page.Append(E(text)).Append(kind == null ? "<b></b></a></li>" : "</a></li>");
+        page.Append(E(text)).Append(kind == "action" ? "</a></li>" : "<b></b></a></li>");
     }
 
     private static void Segment(StringBuilder page, Listing listing, string text, bool on) =>
@@ -702,21 +884,50 @@ public sealed class LegacyViewer
     private static Task Message(HttpContext ctx, int status, string title, string text)
     {
         ctx.Response.StatusCode = status;
-        return Page(ctx, title, Nav("MediaTagger", "/", "Початок").Append("<h2>").Append(E(title))
+        return Page(ctx, title, Nav("MediaTagger", "/", "Папки").Append("<h2>").Append(E(title))
             .Append("</h2><p class=\"note\">").Append(E(text)).Append("</p>"));
     }
 
-    private static Task Page(HttpContext ctx, string title, StringBuilder body, string? bodyClass = null)
+    private static Task Page(HttpContext ctx, string title, StringBuilder body, string kind = "", string? tab = null, bool zoom = false)
     {
+        var look = Look.Of(ctx);
+        var css = look.Flat ? "ios7" : "ios6";
         ctx.Response.ContentType = "text/html; charset=utf-8";
         ctx.Response.Headers.CacheControl = "private, no-cache";
-        return ctx.Response.WriteAsync(
-            "<!DOCTYPE html><html lang=\"uk\"><head><meta charset=\"utf-8\"><title>" + E(title) + "</title>"
-            + "<meta name=\"viewport\" content=\"width=device-width, initial-scale=1\">"
-            + "<meta name=\"format-detection\" content=\"telephone=no\">"
-            + $"<link rel=\"stylesheet\" href=\"/viewer.css?{AssetVersion}\"></head>"
-            + (bodyClass == null ? "<body>" : $"<body class=\"{bodyClass}\">")
-            + body + "</body></html>", ctx.RequestAborted);
+        var page = new StringBuilder("<!DOCTYPE html><html lang=\"uk\"><head><meta charset=\"utf-8\"><title>").Append(E(title)).Append("</title>")
+            // Only a photo is worth zooming; elsewhere a double tap would shift the bars.
+            .Append("<meta name=\"viewport\" content=\"width=device-width, initial-scale=1").Append(zoom ? "" : ", maximum-scale=1, user-scalable=no").Append("\">")
+            .Append("<meta name=\"format-detection\" content=\"telephone=no\">")
+            .Append("<meta name=\"apple-mobile-web-app-capable\" content=\"yes\"><meta name=\"apple-mobile-web-app-title\" content=\"MediaTagger\">")
+            .Append("<meta name=\"apple-mobile-web-app-status-bar-style\" content=\"").Append(look.Dark || !look.Flat ? "black" : "default").Append("\">")
+            .Append($"<link rel=\"apple-touch-icon\" href=\"/apple-touch-icon.png?{AssetVersion}\">")
+            .Append($"<link rel=\"stylesheet\" href=\"/base.css?{AssetVersion}\"><link rel=\"stylesheet\" href=\"/{css}.css?{AssetVersion}\"></head>")
+            .Append($"<body class=\"{css}{(look.Dark ? " dark" : "")}{(tab != null ? " tabbed" : "")} {kind}\">").Append(body);
+        if (tab != null) Tabs(page, tab, look);
+        page.Append($"<script src=\"/viewer.js?{AssetVersion}\"></script></body></html>");
+        return ctx.Response.WriteAsync(page.ToString(), ctx.RequestAborted);
+    }
+
+    private static void Tabs(StringBuilder page, string current, Look look)
+    {
+        // The selected picture of iOS 6 is a blue one with light from above.
+        page.Append("<div class=\"tabs\"><svg width=\"0\" height=\"0\" style=\"position:absolute\"><defs>")
+            .Append("<linearGradient id=\"lit\" x1=\"0\" y1=\"0\" x2=\"0\" y2=\"1\"><stop offset=\"0\" stop-color=\"#d5ecfc\"/>")
+            .Append("<stop offset=\"1\" stop-color=\"#2084e4\"/></linearGradient><linearGradient id=\"unlit\" x1=\"0\" y1=\"0\" x2=\"0\" y2=\"1\">")
+            .Append("<stop offset=\"0\" stop-color=\"#a8a8a8\"/><stop offset=\"1\" stop-color=\"#6a6a6a\"/></linearGradient></defs></svg>");
+        void Tab(string id, string url, string text)
+        {
+            var on = id == current;
+            var fill = look.Flat ? "" : on ? " fill=\"url(#lit)\"" : " fill=\"url(#unlit)\"";
+            page.Append(on ? "<a class=\"on\"" : "<a").Append($" href=\"{url}\"><svg width=\"30\" height=\"30\" viewBox=\"0 0 30 30\"{fill}>")
+                .Append($"<path fill-rule=\"evenodd\" d=\"{Glyphs[id]}\"/></svg><span>{text}</span></a>");
+        }
+        Tab("photos", "/list", "Фото");
+        Tab("folders", "/", "Папки");
+        Tab("favorites", "/list?fav=1", "Улюблені");
+        Tab("search", "/search", "Пошук");
+        Tab("settings", "/settings", "Параметри");
+        page.Append("</div>");
     }
 
     private static Task Static(HttpContext ctx, byte[] content, string type)

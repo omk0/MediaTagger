@@ -1,5 +1,5 @@
 // Runs in Safari on iOS 6, so it stays within ES3. The pages work without it, only
-// plainer: no picking, "show more" opens the next page, a photo does not fit the screen.
+// plainer: no picking, the next photos are a link away, a photo does not fit the screen.
 (function () {
   function byId(id, within) {
     return within ? within.querySelector('#' + id) : document.getElementById(id);
@@ -21,8 +21,73 @@
   // Without a listener Safari on iOS does not show a pressed button as pressed.
   if (document.addEventListener) document.addEventListener('touchstart', function () {}, false);
 
+  if (window.navigator.standalone) homeScreenApp();
+  if (byId('master')) splitView();
   if (byId('files')) listPage();
   if (byId('media')) photoPage();
+
+  // Opened from the home screen there is no Safari around the page: an ordinary link would
+  // leave for it, and every launch starts over instead of where one left off.
+  function homeScreenApp() {
+    var place = window.location.href;
+    // Signing in and the first question are not places to come back to.
+    var worth = byId('files') || byId('media') || hasClass(document.body, 'tabbed');
+    try {
+      if (worth && !window.sessionStorage.getItem('open')) {
+        var last = window.localStorage.getItem('place');
+        window.sessionStorage.setItem('open', '1');
+        if (last && last !== place && last.indexOf(window.location.protocol + '//' + window.location.host + '/') === 0) {
+          window.location.replace(last);
+          return;
+        }
+      }
+      if (worth) window.localStorage.setItem('place', place);
+    } catch (e) { /* private browsing keeps nothing; the app then starts from the beginning */ }
+
+    document.addEventListener('click', function (event) {
+      if (event.defaultPrevented) return;
+      var link = linkOf(event.target, document);
+      if (!link || link.host !== window.location.host) return;
+      // Safari can show or hand over a file; here there would be no way back from it.
+      if (/^\/(file|certificate\.cer)/.test(link.pathname) || /[?&]zip=/.test(link.search)) return;
+      if (link.getAttribute('href') === '#') return;
+      event.preventDefault();
+      window.location.href = link.href;
+    }, false);
+  }
+
+  // On an iPad held upright the button to the folder above opens the folders as a popover.
+  function splitView() {
+    var detail = byId('detail');
+    var back = detail.querySelector('.back');
+    var folders = byId('master').querySelector('.plain');
+    // Each folder is a new page, so the list is brought back to the one that is open.
+    function toCurrent() {
+      var current = folders.querySelector('.current');
+      if (current) folders.scrollTop = current.offsetTop - (folders.clientHeight - current.offsetHeight) / 2;
+    }
+    toCurrent();
+    if (!back) return;
+    function show(on) {
+      setClass(document.body, 'popped', on);
+      folders.style.maxHeight = on ? Math.min(560, window.innerHeight - 170) + 'px' : '';
+      toCurrent();
+      var veil = byId('veil');
+      if (on && !veil) {
+        veil = document.createElement('div');
+        veil.id = 'veil';
+        veil.onclick = function () { show(false); };
+        document.body.appendChild(veil);
+      } else if (!on && veil) veil.parentNode.removeChild(veil);
+    }
+    back.onclick = function () {
+      var width = window.innerWidth;
+      if (width < 700 || width > 999) return true;
+      show(!hasClass(document.body, 'popped'));
+      return false;
+    };
+    if (window.addEventListener) window.addEventListener('orientationchange', function () { show(false); }, false);
+  }
 
   function listPage() {
     var files = byId('files');
@@ -57,21 +122,27 @@
       }
     }
 
+    // Fetches the page behind a link and joins it to this one.
+    var loading = false;
+    var stopped = false;
     function load(block, link, before) {
+      if (loading) return;
+      loading = true;
       var request = new XMLHttpRequest();
-      var label = link.innerHTML;
+      link.innerHTML = '<i class="spinner"></i>';
       function failed() {
-        link.innerHTML = label;
-        // The page itself says what is wrong: signed out, or the folder is gone.
-        window.location.href = link.href;
+        loading = false;
+        // Trying again by itself would go on for as long as the server is away.
+        stopped = true;
+        link.innerHTML = 'Не вдалося. Спробувати ще';
       }
-      link.innerHTML = 'Завантаження…';
-      request.open('GET', link.href, true);
+      request.open('GET', link.href + '&part=1', true);
       request.onreadystatechange = function () {
         if (request.readyState !== 4) return;
-        if (request.status !== 200) { failed(); return; }
+        // Signed out: the page itself asks for the key.
+        if (request.status === 401) { window.location.reload(); return; }
         var page = document.createElement('div');
-        page.innerHTML = request.responseText;
+        if (request.status === 200) page.innerHTML = request.responseText;
         var fresh = byId('files', page);
         if (!fresh) { failed(); return; }
         var height = document.documentElement.scrollHeight;
@@ -80,22 +151,35 @@
         block.innerHTML = byId(block.id, page).innerHTML;
         // What was added above must not push away what is being looked at.
         if (before) window.scrollTo(0, top + document.documentElement.scrollHeight - height);
+        loading = false;
+        stopped = false;
         count();
-        rest();
+        settle();
       };
       request.send(null);
     }
 
+    function nextLink(block) {
+      var link = block.querySelector('.action a');
+      return link && /[?&]page=\d+$/.test(link.href) ? link : null;
+    }
     function paged(block, before) {
       block.onclick = function (event) {
         var link = linkOf(event.target, block);
-        if (!link || link.href.indexOf('/list?') < 0 || !/[?&]page=\d+$/.test(link.href)) return true;
-        if (!link.loading) { link.loading = true; load(block, link, before); }
+        if (!link || link !== nextLink(block)) return true;
+        load(block, link, before);
         return false;
       };
     }
-    paged(byId('more'), false);
+    var more = byId('more');
+    paged(more, false);
     paged(byId('less'), true);
+
+    // The next photos come two screens before they are needed.
+    function reach() {
+      var link = nextLink(more);
+      if (link && !loading && !stopped && more.getBoundingClientRect().top < window.innerHeight * 3) load(more, link, false);
+    }
 
     // ── Memory ──
 
@@ -122,28 +206,54 @@
         }
       }
     }
-    window.onscroll = function () {
+    function settle() {
+      reach();
       if (timer) clearTimeout(timer);
       timer = setTimeout(rest, 150);
-    };
+    }
+    // Up to iOS 7 a page hears of scrolling only when it stops, so a moving finger counts too.
+    window.onscroll = settle;
+    window.onresize = settle;
+    if (document.addEventListener) document.addEventListener('touchmove', reach, false);
+
+    // Coming back from a photo: Safari puts it under the bar, so bring it to the middle.
+    // Browsers jump to it once more when everything has loaded, hence the second time.
+    var touched = false;
+    function toTile() {
+      var tile = window.location.hash.length > 1 && byId(window.location.hash.substring(1));
+      if (tile && !touched) window.scrollTo(0, Math.max(0, tile.getBoundingClientRect().top + window.pageYOffset - window.innerHeight / 2 + 40));
+    }
+    function touch() { touched = true; }
+    if (document.addEventListener) {
+      document.addEventListener('touchstart', touch, false);
+      document.addEventListener('mousedown', touch, false);
+      document.addEventListener('wheel', touch, false);
+      document.addEventListener('keydown', touch, false);
+      window.addEventListener('load', function () { setTimeout(toTile, 0); }, false);
+    }
+    setTimeout(toTile, 0);
+    setTimeout(settle, 0);
 
     // ── Picking ──
 
     if (!pick) return;
     pick.style.display = '';
 
+    var title = byId('bar').getElementsByTagName('h1')[0];
+    var named = title.innerHTML;
     function picked() { return files.querySelectorAll('.tile.on'); }
     function count() {
       if (!save) return;
       var n = picked().length;
-      save.innerHTML = n ? 'Зберегти (' + n + ')' : 'Зберегти';
-      save.disabled = !n;
+      save.innerHTML = 'Зберегти ' + (n ? '(' + n + ')' : 'всі (' + tray.getAttribute('data-count') + ')');
+      if (picking) title.innerHTML = n ? 'Вибрано: ' + n : 'Виберіть фото';
     }
     function setPicking(on) {
       picking = on;
       pick.innerHTML = on ? 'Скасувати' : 'Вибрати';
       setClass(pick, 'blue', on);
       setClass(document.body, 'picking', on);
+      title.innerHTML = named;
       tray.style.display = on ? 'block' : 'none';
       if (!on) {
         var tiles = picked();
@@ -167,6 +277,7 @@
     };
     tray.onsubmit = function () {
       var tiles = picked();
+      if (!tiles.length) { window.location.href = tray.getAttribute('data-all'); return false; }
       var fields = byId('picked');
       fields.innerHTML = '';
       for (var i = 0; i < tiles.length; i++) {
@@ -176,7 +287,7 @@
         field.value = tiles[i].getAttribute('data-f');
         fields.appendChild(field);
       }
-      return tiles.length > 0;
+      return true;
     };
     count();
   }
@@ -226,8 +337,17 @@
     };
 
     if (isPhoto) {
-      // As in Photos: a tap hides the bars and brings them back.
-      media.onclick = function () { setClass(document.body, 'bare', !hasClass(document.body, 'bare')); };
+      // As in Photos: the bars go away by themselves, and a tap brings them back.
+      var idle = null;
+      var bare = function (on) {
+        if (idle) clearTimeout(idle);
+        setClass(document.body, 'bare', on);
+        if (!on) idle = setTimeout(function () { if (window.pageYOffset < 60) bare(true); }, 5000);
+      };
+      media.onclick = function () { bare(!hasClass(document.body, 'bare')); };
+      // Scrolled down to the details one needs the bars again.
+      window.onscroll = function () { if (window.pageYOffset > 60) bare(false); };
+      bare(false);
     }
 
     if (isPhoto && media.addEventListener) {
