@@ -32,10 +32,12 @@ public static class ApiFeatures
     public const string ThumbnailCache = "thumbnail-cache";
     /// <summary><c>width</c> and <c>height</c> on files, and <c>/api/media/picture-sizes</c> for the ones cached without.</summary>
     public const string PictureSizes = "picture-sizes";
+    /// <summary>Copies of one photo or video: <c>/api/duplicates</c>.</summary>
+    public const string Duplicates = "duplicates";
 
     public static readonly string[] All =
     {
         Recaps, UnnamedFaces, GroupRules, GroupRulesReapply, FaceRejections, FaceRescan, Favorites,
-        PlacesNearest, Backup, ThumbnailCache, PictureSizes
+        PlacesNearest, Backup, ThumbnailCache, PictureSizes, Duplicates
     };
 }

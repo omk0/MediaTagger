@@ -15,7 +15,8 @@ export const FEATURES = {
   placesNearest: 'places-nearest',
   backup: 'backup',
   thumbnailCache: 'thumbnail-cache',
-  pictureSizes: 'picture-sizes'
+  pictureSizes: 'picture-sizes',
+  duplicates: 'duplicates'
 } as const
 
 export type FeatureId = typeof FEATURES[keyof typeof FEATURES]
@@ -36,7 +37,8 @@ export const FEATURE_ROUTES: { feature: FeatureId; path: string }[] = [
   { feature: FEATURES.placesNearest, path: '/places/nearest' },
   { feature: FEATURES.backup, path: '/settings/backup' },
   { feature: FEATURES.thumbnailCache, path: '/settings/thumbnail-cache' },
-  { feature: FEATURES.pictureSizes, path: '/media/picture-sizes' }
+  { feature: FEATURES.pictureSizes, path: '/media/picture-sizes' },
+  { feature: FEATURES.duplicates, path: '/duplicates' }
 ]
 
 /** What a tag write did; ruleGroups lists, by file path, the groups the group rules added on top. */

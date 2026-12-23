@@ -21,6 +21,8 @@ export function describeApiError(error: unknown, fallback: string): string {
       return 'Файл тегів у цій папці пошкоджений, тож правки не збережено. Поруч лежить копія _tags.json.bak.'
     case 'cross_volume':
       return 'Папку не можна перемістити на інший диск за один крок. Скопіюйте її туди вручну.'
+    case 'duplicates_changed':
+      return `Після пошуку файли змінилися${data?.path ? ` (${data.path.split(/[\\/]/).pop()})` : ''}, тож нічого не видалено. Запустіть пошук дублікатів ще раз.`
     case 'outside_library':
       return 'Ця папка не входить до бібліотеки. Спершу додайте її.'
     case 'io':

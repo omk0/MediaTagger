@@ -348,6 +348,41 @@ export interface PlaceSuggestionsResponse {
   places: PlaceSuggestionGroup[]; knownPlaces: number; unplaced: number
 }
 
+/** What the duplicate search is doing: 'Comparing' counts bytes, 'Looking' counts photos, 'Listing' has no total. */
+export type DuplicatePhase = 'Idle' | 'Listing' | 'Comparing' | 'Looking'
+export interface DuplicateScanStatus {
+  active: boolean
+  phase: DuplicatePhase
+  processed: number
+  total: number
+  /** Goes up each time there is something new to fetch. */
+  version: number
+  error?: string | null
+}
+/** The same bytes, or one picture saved differently (a guess). */
+export type DuplicateKind = 'Exact' | 'Similar'
+/** What put the first file of a group ahead of the next one. */
+export type DuplicateKeepReason = 'Resolution' | 'Tags' | 'Metadata' | 'Original' | 'Size' | 'Name' | 'None'
+export interface DuplicateFile {
+  file: MediaFile
+  /** 0 when it could not be read. */
+  width: number; height: number
+  /** Files of a group with the same number are the same bytes. */
+  content: number
+}
+/** Copies of one picture or video, the one worth keeping first. */
+export interface DuplicateGroup { id: string; kind: DuplicateKind; reason: DuplicateKeepReason; files: DuplicateFile[] }
+export interface DuplicateResults {
+  /** Absent when these folders were not searched since the server started. */
+  at?: string | null
+  /** False until the photos were compared too; the exact copies are all there before that. */
+  complete: boolean
+  files: number; unreadable: number
+  groups: DuplicateGroup[]
+}
+/** The copy that stays (absent when none does) and the ones about to be deleted. */
+export interface DuplicateCleanup { filePath?: string; filePaths: string[] }
+
 // Two preview sizes cover the whole app. Every view that shows a tile-sized picture
 // asks for the same one, so it is made once and then comes out of the browser cache;
 // the server cuts the small one from it rather than from the original.
@@ -502,6 +537,21 @@ export const placesApi = {
   // The closest places by distance, farther than `nearby` looks. Needs `places-nearest`.
   nearest: (roots: string | string[], lat: number, lng: number) =>
     api.get<NearestPlace[]>('/places/nearest', { params: rootQuery(roots, { lat, lng }) })
+}
+
+// Deleting a copy is the ordinary mediaApi.deleteFile. Needs the `duplicates` feature.
+export const duplicatesApi = {
+  // Runs in the background; what an earlier search worked out is not done again.
+  scan: (roots: string | string[]) =>
+    api.post<DuplicateScanStatus>('/duplicates/scan', null, { params: rootQuery(roots) }),
+  stop: () => api.post<DuplicateScanStatus>('/duplicates/stop'),
+  status: () => api.get<DuplicateScanStatus>('/duplicates/status'),
+  results: (roots: string | string[]) =>
+    api.get<DuplicateResults>('/duplicates', { params: rootQuery(roots) }),
+  // Right before deleting: refused when a file is no longer as it was found. With mergeTags
+  // the file that stays gets the tags only the deleted ones have; merged says which, and what they are now.
+  prepare: (items: DuplicateCleanup[], mergeTags: boolean) =>
+    api.post<{ merged: Record<string, FileTags> }>('/duplicates/prepare', { items, mergeTags })
 }
 
 export const groupRulesApi = {
