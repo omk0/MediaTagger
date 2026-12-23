@@ -23,9 +23,12 @@ public static class ApiFeatures
     public const string Favorites = "favorites";
     public const string Backup = "backup";
     public const string ThumbnailCache = "thumbnail-cache";
+    /// <summary>Copies of one photo or video: <c>/api/duplicates</c>.</summary>
+    public const string Duplicates = "duplicates";
 
     public static readonly string[] All =
     {
-        Recaps, UnnamedFaces, GroupRules, FaceRejections, FaceRescan, Favorites, Backup, ThumbnailCache
+        Recaps, UnnamedFaces, GroupRules, FaceRejections, FaceRescan, Favorites, Backup, ThumbnailCache,
+        Duplicates
     };
 }

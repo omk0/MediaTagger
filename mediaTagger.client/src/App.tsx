@@ -16,6 +16,7 @@ import CollectionsIcon from '@mui/icons-material/Collections'
 import FaceIcon from '@mui/icons-material/Face'
 import AddLocationAltIcon from '@mui/icons-material/AddLocationAlt'
 import AutoAwesomeIcon from '@mui/icons-material/AutoAwesome'
+import FileCopyIcon from '@mui/icons-material/FileCopy'
 import SettingsIcon from '@mui/icons-material/Settings'
 import { FolderTreeNode } from './components/FolderTree'
 import { MediaGallery } from './components/MediaGallery'
@@ -30,6 +31,7 @@ import { MoveDialog, MoveTarget, SortFolderDialog } from './components/MoveDialo
 import { FacesPanel } from './components/FacesPanel'
 import { PlacesPanel } from './components/PlacesPanel'
 import { RecapsPanel } from './components/RecapsPanel'
+import { DuplicatesPanel } from './components/DuplicatesPanel'
 import { SettingsDialog } from './components/SettingsDialog'
 import { ServerConnect } from './components/ServerConnect'
 import { GroupRulesDialog } from './components/GroupRulesDialog'
@@ -75,6 +77,10 @@ const VIEWS = [
   { label: 'Місця', icon: <AddLocationAltIcon fontSize="small" /> },
   { label: 'Спогади', icon: <AutoAwesomeIcon fontSize="small" /> }
 ]
+
+// Opened from the sidebar rather than a tab: it is for tidying up now and then, and a
+// phone's row of tabs has no room for a seventh.
+const DUPLICATES_VIEW = VIEWS.length
 
 const MAX_RECENT = 8
 const NO_FILES: MediaFile[] = []
@@ -178,7 +184,7 @@ export default function App() {
   const [deleteRequest, setDeleteRequest] = useState<MediaFile[] | null>(null)
   const [allTags, setAllTags] = useState<AllTagsResponse>({ people: [], groups: [], albums: [], places: [] })
   const [loadingFiles, setLoadingFiles] = useState(false)
-  const [tab, setTab] = useState(0) // 0=gallery 1=library 2=map 3=faces 4=places
+  const [tab, setTab] = useState(0) // an index into VIEWS, or DUPLICATES_VIEW
   const [isSearching, setIsSearching] = useState(false)
   // The search on screen asks for favorites, so the count above the grid can say so.
   const [searchFavorites, setSearchFavorites] = useState(false)
@@ -216,6 +222,7 @@ export default function App() {
   // Hearts and the favorites filter only where the API keeps the mark; an older one
   // would drop it and answer a favorites search with every file.
   const favorites = useFeature(FEATURES.favorites) === true
+  const duplicates = useFeature(FEATURES.duplicates) === true
   // Why the last favorite change did not stick.
   const [favoriteError, setFavoriteError] = useState('')
   // People copied in a tags panel, to paste onto the next photos: beside the gallery or in the viewer.
@@ -459,6 +466,12 @@ export default function App() {
     loadAllTags(libraryRoots)
     markTagsChanged()
   }
+
+  // Files that stayed took over the tags of their deleted copies, the favorite mark included.
+  const handleTagsMerged = useCallback((merged: Record<string, FileTags>) => {
+    setFiles(prev => prev.map(f => (merged[f.filePath] ? { ...f, tags: merged[f.filePath] } : f)))
+    markTagsChanged()
+  }, [markTagsChanged])
 
   const handleRenamed = async (oldPath: string, result: RenameResponse) => {
     const to = result.path
@@ -783,6 +796,19 @@ export default function App() {
             )}
           </Box>
 
+          {duplicates && libraryRoots.length > 0 && (
+            <Box sx={{ px: 1, pb: 0.5 }}>
+              <Button fullWidth size="small" variant="text" startIcon={<FileCopyIcon />}
+                onClick={() => { setTab(DUPLICATES_VIEW); setNavOpen(false) }}
+                sx={{
+                  justifyContent: 'flex-start', fontSize: '0.75rem',
+                  color: tab === DUPLICATES_VIEW ? 'primary.main' : 'text.secondary'
+                }}>
+                Дублікати
+              </Button>
+            </Box>
+          )}
+
           {libraryRoots.length > 0 && (
             <Box sx={{ px: 1, pb: 0.5, display: 'flex', flexDirection: 'column', gap: 0.25 }}>
               {libraryRoots.map(folder => (
@@ -857,7 +883,7 @@ export default function App() {
             )}
             {/* Icons share a phone's width evenly; a little wider, the tabs scroll
                 rather than push anything off the screen. */}
-            <Tabs value={tab} onChange={(_, v) => setTab(v)} sx={{ minHeight: 44, flex: phone ? 1 : undefined }}
+            <Tabs value={tab === DUPLICATES_VIEW ? false : tab} onChange={(_, v) => setTab(v)} sx={{ minHeight: 44, flex: phone ? 1 : undefined }}
               variant={phone ? 'fullWidth' : compact ? 'scrollable' : 'standard'} scrollButtons={false}>
               {VIEWS.map(view => (
                 <Tab key={view.label} icon={view.icon} iconPosition="start" aria-label={view.label}
@@ -972,6 +998,15 @@ export default function App() {
                   closeViewerOnOutsideClick={!!settings.closeViewerOnOutsideClick}
                   copyPhoto={settings.copyPhotoOnCtrlC !== false} />
               </Box>
+
+              {duplicates && (
+                <Box sx={{ display: tab === DUPLICATES_VIEW ? 'block' : 'none', height: '100%' }}>
+                  <DuplicatesPanel roots={libraryRoots} refreshKey={tagsVersion} active={tab === DUPLICATES_VIEW}
+                    onDeleted={handleDeleted} onTagsMerged={handleTagsMerged} onShowInApp={handleShowInApp}
+                    closeViewerOnOutsideClick={!!settings.closeViewerOnOutsideClick}
+                    copyPhoto={settings.copyPhotoOnCtrlC !== false} />
+                </Box>
+              )}
             </Box>
 
             <TagsSidePanel

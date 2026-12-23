@@ -17,6 +17,7 @@ public class ApiFeaturesTests
         Assert.Contains(ApiFeatures.Favorites, ApiFeatures.All);
         Assert.Contains(ApiFeatures.Backup, ApiFeatures.All);
         Assert.Contains(ApiFeatures.ThumbnailCache, ApiFeatures.All);
+        Assert.Contains(ApiFeatures.Duplicates, ApiFeatures.All);
         Assert.All(ApiFeatures.All, name => Assert.Matches("^[a-z0-9-]+$", name));
     }
 }

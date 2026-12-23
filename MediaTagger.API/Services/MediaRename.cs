@@ -25,7 +25,7 @@ public sealed class SortOutcome
 
 /// <summary>
 /// Renames a photo or a folder and moves every stored reference onto the new path:
-/// tag files, the face database, the metadata cache, and the remembered folders.
+/// tag files, the face database, the metadata and duplicate caches, and the remembered folders.
 /// </summary>
 public class MediaRename
 {
@@ -37,9 +37,11 @@ public class MediaRename
     private readonly ExifService _exifReader;
     private readonly SettingsService _settings;
     private readonly FileSystemService _fs;
+    // Absent in tests that are not about it.
+    private readonly DuplicateStore? _duplicates;
 
     public MediaRename(TagsService tags, FaceStore faces, ExifCache exif, ExifService exifReader,
-        SettingsService settings, FileSystemService fs)
+        SettingsService settings, FileSystemService fs, DuplicateStore? duplicates = null)
     {
         _tags = tags;
         _faces = faces;
@@ -47,6 +49,7 @@ public class MediaRename
         _exifReader = exifReader;
         _settings = settings;
         _fs = fs;
+        _duplicates = duplicates;
     }
 
     public RenameOutcome Rename(string rawPath, string newName, bool merge)
@@ -170,6 +173,7 @@ public class MediaRename
             _tags.MoveFileEntries(pairs);
             _faces.RetargetAll(pairs);
             _exif.RetargetAll(pairs);
+            _duplicates?.RetargetAll(pairs);
             foreach (var dir in done.SelectMany(m => new[]
                 {
                     Path.GetDirectoryName(m.Source) ?? "",
@@ -305,6 +309,7 @@ public class MediaRename
         // and rebuilt the next time the photo is shown.
         _faces.Retarget(source, dest);
         _exif.Retarget(source, dest);
+        _duplicates?.Retarget(source, dest);
         var settings = _settings.RetargetPaths(source, dest);
 
         _fs.InvalidateFolder(parent);
@@ -363,11 +368,13 @@ public class MediaRename
                 _tags.MoveFileEntries(files);
                 _faces.RetargetAll(files);
                 _exif.RetargetAll(files);
+                _duplicates?.RetargetAll(files);
             }
             foreach (var (oldPath, newPath) in folders)
             {
                 _faces.Retarget(oldPath, newPath);
                 _exif.Retarget(oldPath, newPath);
+                _duplicates?.Retarget(oldPath, newPath);
             }
         }
         catch (Exception ex) when (ex is IOException or UnauthorizedAccessException)

@@ -365,6 +365,62 @@ public class TagsService
         return result;
     }
 
+    /// <summary>
+    /// Adds to a file what only its copies have, before they are deleted: names missing from
+    /// its lists, and any field it has nothing in. What it does have is never replaced.
+    /// <paramref name="shown"/> is the file as the library lists it, with the date and the
+    /// coordinates its own metadata gives. Returns its tags now, or null when nothing was missing.
+    /// </summary>
+    public FileTags? MergeFrom(string filePath, FileTags shown, IReadOnlyList<FileTags> copies)
+    {
+        var folder = Path.GetDirectoryName(filePath) ?? "";
+        var fileName = Path.GetFileName(filePath);
+        lock (_writeGate)
+        {
+            var tagsFile = ReadForWrite(folder);
+            if (!tagsFile.Files.TryGetValue(fileName, out var tags))
+                tags = PeekRemoved(tagsFile, fileName) ?? new FileTags();
+            var before = new FileTags { People = new List<string>(tags.People), Place = tags.Place };
+            var changed = false;
+
+            List<string> Add(List<string> existing, List<string> additions)
+            {
+                var merged = Merge(existing, additions);
+                changed |= merged.Count > existing.Count;
+                return merged;
+            }
+            bool Fill(bool missing) { changed |= missing; return missing; }
+
+            foreach (var copy in copies)
+            {
+                tags.People = Add(tags.People, copy.People);
+                tags.Groups = Add(tags.Groups, copy.Groups);
+                tags.Albums = Add(tags.Albums, copy.Albums);
+                if (Fill(string.IsNullOrWhiteSpace(tags.Place) && !string.IsNullOrWhiteSpace(copy.Place)))
+                    tags.Place = copy.Place;
+                // Blank is an answer here (nobody, on purpose); only never set is missing.
+                if (Fill(tags.Photographer == null && !string.IsNullOrWhiteSpace(copy.Photographer)))
+                    tags.Photographer = copy.Photographer;
+                if (Fill(!string.IsNullOrWhiteSpace(copy.Notes) && !tags.Notes.Contains(copy.Notes.Trim())))
+                    tags.Notes = string.IsNullOrWhiteSpace(tags.Notes)
+                        ? copy.Notes.Trim()
+                        : tags.Notes.TrimEnd() + "\n" + copy.Notes.Trim();
+                if (Fill((tags.Coordinates ?? shown.Coordinates) == null && copy.Coordinates != null))
+                    tags.Coordinates = copy.Coordinates;
+                if (Fill((tags.DateTaken ?? shown.DateTaken) == null && copy.DateTaken != null))
+                    tags.DateTaken = copy.DateTaken;
+                if (Fill(!tags.Favorite && copy.Favorite)) tags.Favorite = true;
+            }
+            if (!changed) return null;
+
+            RunRules(before, tags);
+            tagsFile.Files[fileName] = tags;
+            tagsFile.Removed?.Remove(fileName);
+            WriteTagsFile(folder, tagsFile);
+            return tags;
+        }
+    }
+
     /// <summary>Keeps a file's tags with it when the file is renamed. The key is the file name.</summary>
     public void MoveFileEntry(string oldPath, string newPath) =>
         MoveFileEntries(new[] { (oldPath, newPath) });

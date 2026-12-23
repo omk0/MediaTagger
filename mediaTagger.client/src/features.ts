@@ -10,7 +10,8 @@ export const FEATURES = {
   // hearts and the filter are hidden there rather than shown and wrong.
   favorites: 'favorites',
   backup: 'backup',
-  thumbnailCache: 'thumbnail-cache'
+  thumbnailCache: 'thumbnail-cache',
+  duplicates: 'duplicates'
 } as const
 
 export type FeatureId = typeof FEATURES[keyof typeof FEATURES]
@@ -27,7 +28,8 @@ export const FEATURE_ROUTES: { feature: FeatureId; path: string }[] = [
   { feature: FEATURES.faceRescan, path: '/faces/plan' },
   { feature: FEATURES.favorites, path: '/media/favorite' },
   { feature: FEATURES.backup, path: '/settings/backup' },
-  { feature: FEATURES.thumbnailCache, path: '/settings/thumbnail-cache' }
+  { feature: FEATURES.thumbnailCache, path: '/settings/thumbnail-cache' },
+  { feature: FEATURES.duplicates, path: '/duplicates' }
 ]
 
 /** What a tag write did; ruleGroups lists, by file path, the groups the group rules added on top. */
