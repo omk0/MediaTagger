@@ -6,20 +6,27 @@ const fs = require('fs')
 const http = require('http')
 const https = require('https')
 const { apiHostIsLocal, normalizeApiOrigin } = require('./apiOrigin')
+const { resolveAppPaths, packagedCacheRoot } = require('./appPaths')
 
 let mainWindow
 let dotnetProcess
 
 // Empty until whenReady reads a saved address. An env var set at launch wins.
 let API_URL = (process.env.MEDIATAGGER_API_URL || process.env.VITE_API_ORIGIN || '').replace(/\/$/, '')
-const DEV = process.env.NODE_ENV === 'development'
+// An installed app has no dev server, whatever NODE_ENV this PC sets.
+const DEV = !app.isPackaged && process.env.NODE_ENV === 'development'
 
 // The built window is served from its own scheme rather than file://. A file:// page
 // sends "Origin: null", which every sandboxed frame on the web can send too, so the
 // API could not tell it apart from a stranger's page.
 const APP_SCHEME = 'app'
 const APP_ORIGIN = `${APP_SCHEME}://mediatagger`
-const BUILD_DIR = path.normalize(path.join(__dirname, '../mediaTagger.client/build'))
+const { buildDir: BUILD_DIR, apiDir: API_DIR, apiExe: API_EXE } = resolveAppPaths({
+  packaged: app.isPackaged,
+  resourcesPath: process.resourcesPath,
+  electronDir: __dirname,
+  platform: process.platform
+})
 const CLIENT_URL = DEV
   ? (process.env.MEDIATAGGER_CLIENT_URL || 'http://localhost:3000')
   : `${APP_ORIGIN}/index.html`
@@ -158,18 +165,10 @@ app.on('certificate-error', (event, _webContents, url, _error, certificate, call
   callback(rememberCert(certificate.fingerprint))
 })
 
-// Where `npm run build` in the repo root publishes the Release API.
-const PUBLISHED_API = path.join(
-  __dirname, '../MediaTagger.API/bin/publish',
-  process.platform === 'win32' ? 'MediaTagger.API.exe' : 'MediaTagger.API'
-)
-
 function startDotnetApi() {
-  const apiPath = path.join(__dirname, '../MediaTagger.API')
   // The published build starts straight away. `dotnet run` goes through MSBuild
   // first and runs unoptimised code, so it is only the fallback for a checkout
-  // that has not been built yet. Both run from the project folder, which is what
-  // the API resolves appsettings.json and its caches against.
+  // that has not been built yet. The package always carries a published build.
   // The API answers browser calls only from the window's own origin.
   const clientOrigins = [APP_ORIGIN, new URL(CLIENT_URL).origin].filter((o, i, all) => o !== 'null' && all.indexOf(o) === i)
   const apiEnv = {
@@ -177,9 +176,16 @@ function startDotnetApi() {
     MediaTagger__ListenUrl: API_URL,
     MediaTagger__ClientOrigins: process.env.MediaTagger__ClientOrigins || clientOrigins.join(',')
   }
-  dotnetProcess = fs.existsSync(PUBLISHED_API)
-    ? spawn(PUBLISHED_API, [], { cwd: apiPath, stdio: 'pipe', env: apiEnv })
-    : spawn('dotnet', ['run'], { cwd: apiPath, stdio: 'pipe', env: apiEnv })
+  if (app.isPackaged && !apiEnv.MediaTagger__CacheRoot)
+    apiEnv.MediaTagger__CacheRoot = packagedCacheRoot({
+      platform: process.platform, env: process.env, appData: app.getPath('appData')
+    })
+  dotnetProcess = app.isPackaged || fs.existsSync(API_EXE)
+    ? spawn(API_EXE, [], { cwd: API_DIR, stdio: 'pipe', env: apiEnv })
+    : spawn('dotnet', ['run'], { cwd: API_DIR, stdio: 'pipe', env: apiEnv })
+  // Without a listener a program that cannot start is an uncaught exception. The page
+  // opens anyway and says there is no connection.
+  dotnetProcess.on('error', err => console.error(`[API ERR] ${err.message}`))
   dotnetProcess.stdout.on('data', d => process.stdout.write(`[API] ${d}`))
   dotnetProcess.stderr.on('data', d => process.stderr.write(`[API ERR] ${d}`))
 }
@@ -363,7 +369,7 @@ ipcMain.handle('set-api-origin', async (event, raw) => {
   if (!isLoopback(next)) {
     dotnetProcess?.kill()
     dotnetProcess = null
-  } else if (process.env.NODE_ENV !== 'development' && !dotnetProcess) {
+  } else if (!DEV && !dotnetProcess) {
     startDotnetApi()
     try { await waitForApi() } catch { /* the window reloads either way */ }
   }

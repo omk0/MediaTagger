@@ -6,20 +6,24 @@
   "scripts": {
     "start": "electron .",
     "dev": "cross-env NODE_ENV=development electron .",
-    "test": "node --test apiOrigin.test.js",
+    "test": "node --test apiOrigin.test.js appPaths.test.js",
     "icons": "electron icon/build-icons.js",
-    "build": "electron-builder"
+    "build": "npm run build --prefix ../mediaTagger.client && electron-builder"
   },
   "dependencies": {},
   "devDependencies": {
     "cross-env": "^7.0.3",
     "electron": "^28.0.0",
-    "electron-builder": "^24.0.0"
+    "electron-builder": "^26.18.0"
   },
   "build": {
     "appId": "com.mediatagger.app",
     "productName": "MediaTagger",
     "directories": { "output": "dist" },
+    "files": ["**/*", "!*.test.js", "!publishApi.js"],
+    "extraResources": [{ "from": "../mediaTagger.client/build", "to": "mediaTagger.client/build" }],
+    "afterPack": "./publishApi.js",
+    "toolsets": { "winCodeSign": "1.1.0" },
     "mac": { "icon": "icon/icon.png", "category": "public.app-category.photography", "target": "dmg" },
     "win": { "icon": "icon/icon.ico", "target": "nsis" }
   }
