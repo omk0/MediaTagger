@@ -183,7 +183,7 @@ npm run dev
 | Мініатюри (за замовчуванням до 10 ГБ, давно не показані видаляються першими) | `.cache/thumbnails/` |
 | Ключ і сертифікат для роботи через мережу | `.cache/access-key.txt`, `.cache/api-cert.pfx` |
 
-Мініатюри й `exif.db` можна видаляти — вони створяться заново. `faces.db` зберігає ваші підтвердження й відхилення облич, а новий ключ чи сертифікат доведеться заново ввести на кожному ПК. Якщо папка проєкту недоступна для запису, кеш переходить у `%LocalAppData%/MediaTagger`; `MediaTagger__CacheRoot` задає свій каталог. Старіші версії клали мініатюри в `.thumbnails`, а ключ і сертифікат — у корінь проєкту; перший запуск нової версії переносить їх у `.cache`.
+Мініатюри й `exif.db` можна видаляти — вони створяться заново. `faces.db` зберігає ваші підтвердження й відхилення облич, а новий ключ чи сертифікат доведеться заново ввести на кожному ПК. Якщо папка проєкту недоступна для запису, кеш переходить у `%LocalAppData%/MediaTagger`; там само його тримає встановлений застосунок. `MediaTagger__CacheRoot` задає свій каталог. Старіші версії клали мініатюри в `.thumbnails`, а ключ і сертифікат — у корінь проєкту; перший запуск нової версії переносить їх у `.cache`.
 
 Поза проєктом лишаються: налаштування (`%AppData%/MediaTagger/settings.json`) і правила груп (`group-rules.json` поруч), теги (`_tags.json` у кожній папці з фото) і профіль вікна Electron (`%AppData%/media-tagger`).
 
@@ -192,15 +192,19 @@ npm run dev
 ## Збірка для продакшену
 
 ```bash
-# Збудуйте React
-cd mediaTagger.client
+cd MediaTagger.Electron
 npm run build
+# Інсталятор — у MediaTagger.Electron/dist/
 
-# Збудуйте Electron застосунок
-cd ../MediaTagger.Electron
-npm run build
-# Результат у MediaTagger.Electron/dist/
+npm run build -- --win --dir
+# Без інсталятора: готова папка dist/win-unpacked з MediaTagger.exe
 ```
+
+Команда сама збирає React і публікує API всередину пакета (`resources/mediaTagger.client/build` і `resources/MediaTagger.API`). Середовище .NET теж там, тож на ПК, де застосунок лише встановлюють, .NET не потрібен. FFmpeg у пакет не входить — він шукається в системі.
+
+Права адміністратора чи режим розробника Windows для збірки не потрібні: electron-builder 26 не розпаковує архів `winCodeSign`, на символічних посиланнях якого зупинялася версія 24.
+
+Встановлений застосунок тримає кеш у `%LocalAppData%/MediaTagger`, а не в папці встановлення: оновлення чи видалення її очищає, а в `faces.db` лежать ваші підтвердження облич. Налаштування і профіль вікна в нього спільні із запуском з папки проєкту, кеш — окремий. Щоб перенести підтверджені обличчя, закрийте обидва застосунки й скопіюйте всі файли `.cache/faces.db*` з папки проєкту в `%LocalAppData%/MediaTagger`.
 
 ---
 
@@ -334,7 +338,7 @@ API і медіафайли працюють на NAS, вікно MediaTagger �
 |----------|-------------------|------------------|
 | Адреса, яку слухає API | `MediaTagger__ListenUrl` | `http://localhost:5001` |
 | Ключ доступу для мережі | `MediaTagger__AccessKey` | створюється сам і пишеться в `access-key.txt` у каталозі кешу |
-| Каталог кешу (мініатюри, бази облич та EXIF, ключ і сертифікат) | `MediaTagger__CacheRoot` | `.cache` у папці проєкту, інакше LocalAppData |
+| Каталог кешу (мініатюри, бази облич та EXIF, ключ і сертифікат) | `MediaTagger__CacheRoot` | `.cache` у папці проєкту, інакше LocalAppData; у встановленого застосунку — LocalAppData |
 | Файл налаштувань (останні папки) | `MediaTagger__SettingsPath` | `%AppData%/MediaTagger/settings.json` |
 | Каталог із FFmpeg | `MediaTagger__FfmpegDirectory` | пошук у PATH |
 | Звідки вікно може звертатися до API (через кому) | `MediaTagger__ClientOrigins` | `http://localhost:3000`, `app://mediatagger` |

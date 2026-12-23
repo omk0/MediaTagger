@@ -30,8 +30,13 @@
   <!--
     The DirectML package copies its DLL only for an x64 platform target, and this
     project is AnyCPU. The copy in System32 is too old for ONNX Runtime, so ship ours.
+    A build for an explicit runtime (the desktop package) has a platform target, and
+    there the package's own copy is the one.
   -->
-  <ItemGroup Condition="'$(UseDirectML)' == 'true' And '$(Microsoft_AI_DirectML_Bin_Dir_Windows_x64)' != ''">
+  <PropertyGroup>
+    <Microsoft_AI_DirectML_SkipDebugLayerCopy>true</Microsoft_AI_DirectML_SkipDebugLayerCopy>
+  </PropertyGroup>
+  <ItemGroup Condition="'$(UseDirectML)' == 'true' And '$(Microsoft_AI_DirectML_Bin_Dir_Windows_x64)' != '' And '$(Microsoft_AI_DirectML_Bin_Dir_Target)' == ''">
     <Content Include="$(Microsoft_AI_DirectML_Bin_Dir_Windows_x64)\DirectML.dll" Link="DirectML.dll"
       CopyToOutputDirectory="PreserveNewest" CopyToPublishDirectory="PreserveNewest" Visible="false" />
   </ItemGroup>
