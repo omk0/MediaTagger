@@ -7,6 +7,7 @@
     "start": "electron .",
     "dev": "cross-env NODE_ENV=development electron .",
     "test": "node --test apiOrigin.test.js",
+    "icons": "electron icon/build-icons.js",
     "build": "electron-builder"
   },
   "dependencies": {},
@@ -19,7 +20,7 @@
     "appId": "com.mediatagger.app",
     "productName": "MediaTagger",
     "directories": { "output": "dist" },
-    "mac": { "category": "public.app-category.photography", "target": "dmg" },
-    "win": { "target": "nsis" }
+    "mac": { "icon": "icon/icon.png", "category": "public.app-category.photography", "target": "dmg" },
+    "win": { "icon": "icon/icon.ico", "target": "nsis" }
   }
 }
