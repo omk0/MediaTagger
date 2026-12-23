@@ -12,15 +12,20 @@ namespace MediaTagger.API.Services;
 /// </summary>
 public static class NetworkAccess
 {
-    public static NetworkGate Prepare(string contentRoot, string? listenUrl, string? cacheRoot, string? accessKey, bool servesPage = false)
+    public static NetworkGate Prepare(string contentRoot, string? listenUrl, string? cacheRoot, string? accessKey, bool servesPage = false,
+        int legacyPort = 0)
     {
         if (string.IsNullOrWhiteSpace(listenUrl))
             listenUrl = "http://localhost:5001";
         if (!Uri.TryCreate(listenUrl, UriKind.Absolute, out var uri) || uri.Port <= 0)
             throw new InvalidOperationException($"MediaTagger:ListenUrl is not an absolute URL with a port: {listenUrl}");
 
+        if (legacyPort is < 0 or > 65535 || legacyPort == uri.Port)
+            throw new InvalidOperationException($"MediaTagger:LegacyPort must be a free port of its own: {legacyPort}");
+
         if (IsLoopbackHost(uri.Host))
-            return new NetworkGate(listenUrl, null, null);
+            return new NetworkGate(listenUrl, null, null,
+                legacyPort > 0 ? $"{Uri.UriSchemeHttp}://{FormatHost(uri)}:{legacyPort}" : null);
 
         var root = CacheLocator.ResolveRoot(contentRoot, cacheRoot);
         var key = LoadOrCreateKey(root, accessKey);
@@ -31,10 +36,14 @@ public static class NetworkAccess
         Console.WriteLine($"MediaTagger is listening on the network: {string.Join(", ", hosts.Select(h => $"{Uri.UriSchemeHttps}://{h}:{uri.Port}"))}");
         if (servesPage)
             Console.WriteLine("  On a phone or tablet, open it in the browser and accept the certificate warning.");
+        if (legacyPort > 0)
+            Console.WriteLine($"  In an old browser (Safari on iOS 6), open {string.Join(", ", hosts.Select(h => $"{Uri.UriSchemeHttps}://{h}:{legacyPort}"))}");
         Console.WriteLine("  On another PC, set MEDIATAGGER_API_URL to it.");
         Console.WriteLine($"  Access key: {key}");
         Console.WriteLine($"  A copy of the key is in {Path.Combine(root, "access-key.txt")}");
-        return new NetworkGate(listen, key, cert);
+        if (legacyPort == 0) return new NetworkGate(listen, key, cert);
+        return new NetworkGate(listen, key, cert,
+            $"{Uri.UriSchemeHttps}://{FormatHost(uri)}:{legacyPort}", EnsureLegacyCertificate(root, hosts));
     }
 
     /// <summary>Host names that mean this machine, in the form the AllowedHosts setting takes.</summary>
@@ -132,11 +141,40 @@ public static class NetworkAccess
     {
         Directory.CreateDirectory(directory);
         var path = Path.Combine(directory, "api-cert.pfx");
-        if (!File.Exists(path))
+        if (!File.Exists(path)) SaveCertificate(path, Array.Empty<string>());
+        return LoadCertificate(path);
+    }
+
+    /// <summary>
+    /// The certificate of the old-browser port. iOS plays video only from an address it
+    /// trusts, so this one names the machine's addresses and is made again when they change.
+    /// The main certificate stays as it is: the desktop window remembers it.
+    /// </summary>
+    public static X509Certificate2 EnsureLegacyCertificate(string directory, IReadOnlyCollection<string> hosts)
+    {
+        Directory.CreateDirectory(directory);
+        var path = Path.Combine(directory, "legacy-cert.pfx");
+        var names = hosts.Where(h => Uri.CheckHostName(h) is UriHostNameType.Dns or UriHostNameType.IPv4).ToList();
+        if (File.Exists(path))
         {
-            File.WriteAllBytes(path, CreateCertificate());
-            TryRestrict(path);
+            var kept = LoadCertificate(path);
+            var covered = kept.Extensions.OfType<X509SubjectAlternativeNameExtension>()
+                .SelectMany(e => e.EnumerateDnsNames()).ToHashSet(StringComparer.OrdinalIgnoreCase);
+            if (kept.NotAfter > DateTime.Now.AddDays(30) && names.All(covered.Contains)) return kept;
+            kept.Dispose();
         }
+        SaveCertificate(path, names);
+        return LoadCertificate(path);
+    }
+
+    private static void SaveCertificate(string path, IReadOnlyList<string> hosts)
+    {
+        File.WriteAllBytes(path, CreateCertificate(hosts));
+        TryRestrict(path);
+    }
+
+    private static X509Certificate2 LoadCertificate(string path)
+    {
         // Bytes, not a path, so the file is not locked. Windows TLS (Schannel) cannot use
         // an in-memory key; Linux and macOS can, and a NAS has no certificate store.
         var flags = OperatingSystem.IsWindows()
@@ -173,7 +211,7 @@ public static class NetworkAccess
         });
     }
 
-    private static string NormalizeKey(string key)
+    internal static string NormalizeKey(string key)
     {
         var chars = key.Trim().ToUpperInvariant().Where(c => c != '-' && !char.IsWhiteSpace(c)).ToArray();
         return new string(chars);
@@ -186,13 +224,19 @@ public static class NetworkAccess
         return host;
     }
 
-    private static byte[] CreateCertificate()
+    private static byte[] CreateCertificate(IReadOnlyList<string> hosts)
     {
         using var rsa = RSA.Create(2048);
-        var request = new CertificateRequest("CN=MediaTagger", rsa, HashAlgorithmName.SHA256, RSASignaturePadding.Pkcs1);
+        var request = new CertificateRequest($"CN={(hosts.Count > 0 ? hosts[0] : "MediaTagger")}", rsa, HashAlgorithmName.SHA256, RSASignaturePadding.Pkcs1);
         var san = new SubjectAlternativeNameBuilder();
         san.AddDnsName("MediaTagger");
         san.AddDnsName("localhost");
+        foreach (var host in hosts)
+        {
+            // Old systems look for an address among the names.
+            san.AddDnsName(host);
+            if (IPAddress.TryParse(host, out var address)) san.AddIpAddress(address);
+        }
         request.CertificateExtensions.Add(san.Build());
         request.CertificateExtensions.Add(new X509KeyUsageExtension(
             X509KeyUsageFlags.DigitalSignature | X509KeyUsageFlags.KeyEncipherment, false));
@@ -213,4 +257,6 @@ public static class NetworkAccess
     }
 }
 
-public sealed record NetworkGate(string ListenUrl, string? Key, X509Certificate2? Certificate);
+/// <summary>Where the API listens. The legacy part is the viewer for old browsers, when it is on.</summary>
+public sealed record NetworkGate(string ListenUrl, string? Key, X509Certificate2? Certificate,
+    string? LegacyUrl = null, X509Certificate2? LegacyCertificate = null);

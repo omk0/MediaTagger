@@ -10,7 +10,7 @@
     "dev:electron": "node wait-and-launch.js",
     "build": "npm run build --prefix mediaTagger.client && dotnet publish MediaTagger.API -c Release -o MediaTagger.API/bin/publish",
     "start": "npm start --prefix MediaTagger.Electron",
-    "lan": "npm run build --prefix mediaTagger.client && dotnet run --project MediaTagger.API -c Release -- --MediaTagger:ListenUrl=http://0.0.0.0:5001"
+    "lan": "npm run build --prefix mediaTagger.client && dotnet run --project MediaTagger.API -c Release -- --MediaTagger:ListenUrl=http://0.0.0.0:5001 --MediaTagger:LegacyPort=5002"
   },
   "devDependencies": {
     "concurrently": "^8.2.0",

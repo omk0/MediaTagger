@@ -233,7 +233,7 @@ npm run dev
 | EXIF (дати, GPS), розміри фото | `.cache/exif.db` |
 | Відбитки файлів для пошуку дублікатів | `.cache/duplicates.db` |
 | Мініатюри (за замовчуванням до 10 ГБ, давно не показані видаляються першими) | `.cache/thumbnails/` |
-| Ключ і сертифікат для роботи через мережу | `.cache/access-key.txt`, `.cache/api-cert.pfx` |
+| Ключ і сертифікати для роботи через мережу | `.cache/access-key.txt`, `.cache/api-cert.pfx`, `.cache/legacy-cert.pfx` |
 
 Мініатюри, `exif.db` і `duplicates.db` можна видаляти — вони створяться заново. `faces.db` зберігає ваші підтвердження й відхилення облич, а новий ключ чи сертифікат доведеться заново ввести на кожному ПК. Якщо папка проєкту недоступна для запису, кеш переходить у `%LocalAppData%/MediaTagger`; там само його тримає встановлений застосунок. `MediaTagger__CacheRoot` задає свій каталог. Старіші версії клали мініатюри в `.thumbnails`, а ключ і сертифікат — у корінь проєкту; перший запуск нової версії переносить їх у `.cache`.
 
@@ -371,6 +371,7 @@ npm run lan
 
 ```
 MediaTagger is listening on the network: https://192.168.0.152:5001
+  In an old browser (Safari on iOS 6), open https://192.168.0.152:5002
   Access key: XXXX-XXXX-XXXX-XXXX
 ```
 
@@ -381,12 +382,23 @@ MediaTagger is listening on the network: https://192.168.0.152:5001
 **Брандмауер Windows.** Під час першого запуску Windows питає, чи пустити `MediaTagger.API` в мережу, — дозвольте для приватних мереж. Мережа в параметрах Windows має бути «Приватна». Якщо вікна не було, а телефон не підключається, у PowerShell від імені адміністратора:
 
 ```powershell
-New-NetFirewallRule -DisplayName "MediaTagger (LAN)" -Direction Inbound -Protocol TCP -LocalPort 5001 -Profile Private -Action Allow
+New-NetFirewallRule -DisplayName "MediaTagger (LAN)" -Direction Inbound -Protocol TCP -LocalPort 5001,5002 -Profile Private -Action Allow
 ```
 
 **На самому ПК** тим часом відкрийте `https://localhost:5001` у браузері (теж із ключем). `npm start` поруч із `npm run lan` не запускайте: Electron підняв би другий API на тому ж порту.
 
 Сторінку API бере з `mediaTagger.client/build`; іншу теку задає `MediaTagger__ClientPath`. Без збірки API працює як і раніше, лише без сторінки.
+
+### Старий iPhone чи iPad (Safari на iOS 6)
+
+Звичайна сторінка в такому браузері не запуститься, тому `npm run lan` відкриває ще один порт — `5002` — з простими сторінками, які збирає сам сервер. Адреса є в консолі, ключ той самий.
+
+- **Лише перегляд:** папки, усі фото, улюблені, пошук за іменем, місцем, альбомом чи файлом, теги під фото. Змінити чи видалити щось через цей порт не можна, самого API на ньому немає.
+- Плитки в оригінальних пропорціях, по 60 на сторінку. Фото, зокрема HEIC, приходять як JPEG до 1600 px. Гортати можна свайпом або кнопками вгорі.
+- **Відео** йдуть як є, без перекодування: старі пристрої відтворюють H.264 до 1080p, а HEVC, 4K, MKV чи AVI — ні, для них буде лише кадр.
+- iOS відтворює відео лише з адреси, якій довіряє. Якщо фото видно, а відео не йде, відкрийте посилання «встановіть сертифікат» на сторінці входу чи під відео та погодьтеся на встановлення. Сертифікат (`legacy-cert.pfx` у кеші) виписаний на IP цього ПК; коли IP зміниться, його треба встановити ще раз.
+
+Порт задає `MediaTagger__LegacyPort`; без нього цих сторінок немає.
 
 ---
 
@@ -404,6 +416,7 @@ API і медіафайли працюють на NAS, вікно MediaTagger �
 |----------|-------------------|------------------|
 | Адреса, яку слухає API | `MediaTagger__ListenUrl` | `http://localhost:5001` |
 | Ключ доступу для мережі | `MediaTagger__AccessKey` | створюється сам і пишеться в `access-key.txt` у каталозі кешу |
+| Порт зі сторінками для старих браузерів | `MediaTagger__LegacyPort` | вимкнено; `npm run lan` ставить `5002` |
 | Каталог кешу (мініатюри, бази облич та EXIF, ключ і сертифікат) | `MediaTagger__CacheRoot` | `.cache` у папці проєкту, інакше LocalAppData; у встановленого застосунку — LocalAppData |
 | Файл налаштувань (останні папки) | `MediaTagger__SettingsPath` | `%AppData%/MediaTagger/settings.json` |
 | Каталог із FFmpeg | `MediaTagger__FfmpegDirectory` | пошук у PATH |

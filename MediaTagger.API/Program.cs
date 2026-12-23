@@ -19,6 +19,7 @@ builder.Services.AddSingleton<GroupRulesService>();
 builder.Services.AddSingleton<ScanProgress>();
 builder.Services.AddSingleton<ExifCache>();
 builder.Services.AddSingleton<PictureSizeReader>();
+builder.Services.AddSingleton<LegacyViewer>();
 builder.Services.AddSingleton<TagsService>();
 builder.Services.AddSingleton<LibraryIndex>();
 builder.Services.AddSingleton<FileSystemService>();
@@ -49,21 +50,28 @@ var clientRoot = ClientPage.ResolveRoot(
     builder.Environment.ContentRootPath,
     builder.Configuration["MediaTagger:ClientPath"]);
 
+// A second port with plain pages for browsers too old for the React page; off unless given.
+var legacyPort = builder.Configuration.GetValue("MediaTagger:LegacyPort", 0);
+
 // Localhost stays open. Any other listen address (a NAS, or this PC for a phone): HTTPS plus one key.
 var gate = NetworkAccess.Prepare(
     builder.Environment.ContentRootPath,
     builder.Configuration["MediaTagger:ListenUrl"],
     builder.Configuration["MediaTagger:CacheRoot"],
     builder.Configuration["MediaTagger:AccessKey"],
-    ClientPage.Exists(clientRoot));
+    ClientPage.Exists(clientRoot),
+    legacyPort);
 
 builder.WebHost.ConfigureKestrel(opts =>
 {
     opts.Limits.MaxRequestBodySize = null;
     if (gate.Certificate != null)
-        opts.ConfigureHttpsDefaults(https => https.ServerCertificate = gate.Certificate);
+        opts.ConfigureHttpsDefaults(https => https.ServerCertificateSelector = (connection, _) =>
+            gate.LegacyCertificate != null && (connection?.LocalEndPoint as System.Net.IPEndPoint)?.Port == legacyPort
+                ? gate.LegacyCertificate
+                : gate.Certificate);
 });
-builder.WebHost.UseUrls(gate.ListenUrl);
+builder.WebHost.UseUrls(gate.LegacyUrl is null ? new[] { gate.ListenUrl } : new[] { gate.ListenUrl, gate.LegacyUrl });
 
 // Across a network the listing of a big library is megabytes of JSON; compressed it is a
 // fraction of that. On localhost there is no wire to save, only CPU to spend.
@@ -85,6 +93,10 @@ if (gate.Key is null && (string.IsNullOrWhiteSpace(allowedHosts) || allowedHosts
     builder.Configuration["AllowedHosts"] = NetworkAccess.LoopbackHosts;
 
 var app = builder.Build();
+
+if (gate.LegacyUrl != null)
+    LegacyViewer.Use(app, legacyPort, gate.Key,
+        gate.LegacyCertificate?.Export(System.Security.Cryptography.X509Certificates.X509ContentType.Cert));
 
 // Swagger is a map of every route. Keep it for the local app; the NAS does not serve it.
 if (gate.Key is null)

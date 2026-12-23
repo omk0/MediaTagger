@@ -1,0 +1,31 @@
+/* For Safari on iOS 6: no flex, grid, calc, variables or viewport units. */
+body { margin: 0; padding: 0 0 24px; background: #fff; color: #222; font: 16px/1.4 Helvetica, Arial, sans-serif; -webkit-text-size-adjust: 100%; }
+a { color: #1565c0; text-decoration: none; }
+img { border: 0; }
+h1 { margin: 0; padding: 12px; font-size: 20px; word-wrap: break-word; }
+h2 { clear: both; margin: 0; padding: 12px 12px 4px; font-size: 15px; color: #666; }
+p { margin: 0; padding: 8px 12px; }
+.error { color: #b71c1c; }
+.hint { font-size: 13px; color: #888; }
+.bar { overflow: hidden; background: #1565c0; color: #fff; }
+.bar a, .bar span { float: left; padding: 12px; color: #fff; }
+.bar .right { float: right; }
+.rows { margin: 0; padding: 0; list-style: none; border-top: 1px solid #ddd; }
+.rows a { display: block; padding: 12px; border-bottom: 1px solid #ddd; word-wrap: break-word; }
+.tools a { display: inline-block; margin: 0 16px 0 0; padding: 6px 0; }
+form { margin: 0; padding: 12px; }
+input { font-size: 16px; }
+.text { width: 60%; padding: 8px; border: 1px solid #aaa; border-radius: 4px; -webkit-appearance: none; }
+.button { padding: 9px 14px; border: 0; border-radius: 4px; background: #1565c0; color: #fff; -webkit-appearance: none; }
+.tiles { padding: 0 4px; line-height: 0; }
+.tile { position: relative; display: inline-block; margin: 2px; max-width: 98%; background: #ddd; vertical-align: top; }
+.tile img { display: block; max-width: 100%; }
+.play { position: absolute; left: 50%; top: 50%; width: 0; height: 0; margin: -12px 0 0 -8px; border-style: solid; border-width: 12px 0 12px 20px; border-color: transparent transparent transparent #fff; }
+.pages { clear: both; padding: 16px 0; text-align: center; }
+.pages a, .pages span { display: inline-block; padding: 10px 12px; }
+.view { background: #000; color: #ccc; }
+.view .bar { background: #222; }
+.view .stage { text-align: center; line-height: 0; }
+.view .stage img, .view .stage video { max-width: 100%; }
+.view .stage img { height: auto; }
+.view a { color: #90caf9; }

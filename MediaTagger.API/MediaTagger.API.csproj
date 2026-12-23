@@ -18,6 +18,9 @@
     <InternalsVisibleTo Include="MediaTagger.API.Tests" />
   </ItemGroup>
   <ItemGroup>
+    <EmbeddedResource Include="Legacy\*" LogicalName="legacy/%(Filename)%(Extension)" />
+  </ItemGroup>
+  <ItemGroup>
     <PackageReference Include="FaceAiSharp.Bundle" Version="0.6.25-alpha" />
     <PackageReference Include="Magick.NET-Q8-AnyCPU" Version="15.0.0" />
     <PackageReference Include="MetadataExtractor" Version="2.8.1" />

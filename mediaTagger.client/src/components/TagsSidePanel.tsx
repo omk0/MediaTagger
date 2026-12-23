@@ -43,6 +43,19 @@ const TEXT_AUTOSAVE_DELAY_MS = 1500
 const BULK_PREVIEW_COUNT = 5
 
 const PANEL_WIDTH = 340
+/** Tallest preview in the panel: a portrait photo must leave room for the fields below it. */
+const PREVIEW_MAX_HEIGHT = 'min(320px, 40vh)'
+
+/**
+ * The preview in its own proportions, never cropped. With the size known the room is there
+ * before the picture is; without it (an older API, a file not measured yet) it follows the picture.
+ */
+function previewSx(file: MediaFile) {
+  if (!file.width || !file.height)
+    return { width: 'auto', height: 'auto', maxWidth: '100%', maxHeight: PREVIEW_MAX_HEIGHT }
+  const ratio = file.width / file.height
+  return { width: `min(100%, calc(${PREVIEW_MAX_HEIGHT} * ${ratio}))`, height: 'auto', aspectRatio: `${ratio}` }
+}
 
 interface Props {
   /** One file opens the full editor; several switch to adding tags in bulk. */
@@ -461,12 +474,13 @@ export function TagsSidePanel({
           {/* A strip of what is selected, so it is obvious what will be tagged */}
           <Box sx={{ px: 2, pb: 1, display: 'flex', gap: 0.5, overflowX: 'auto' }}>
             {selection.slice(0, BULK_PREVIEW_COUNT).map(f => (
-              <Box key={f.filePath} sx={{ flexShrink: 0, width: 56, height: 42, borderRadius: 0.5, overflow: 'hidden' }}>
+              <Box key={f.filePath} sx={{ flexShrink: 0, height: 42, borderRadius: 0.5, overflow: 'hidden' }}>
                 <Thumbnail
                   src={mediaApi.getThumbnailUrl(f.filePath, THUMB_SIZE_SMALL)}
                   alt={f.fileName}
                   type={f.type}
                   iconSize={16}
+                  sx={{ width: 'auto', minWidth: 16 }}
                 />
               </Box>
             ))}
@@ -582,15 +596,14 @@ export function TagsSidePanel({
           </Box>
 
           {/* Thumbnail — videos show their extracted frame */}
-          <Box sx={{ px: 2, pb: 1 }} onClick={onView && (() => onView(file))}>
+          <Box sx={{ px: 2, pb: 1, display: 'flex', justifyContent: 'center' }} onClick={onView && (() => onView(file))}>
             <Thumbnail
               src={mediaApi.getThumbnailUrl(file.filePath, THUMB_SIZE, null, file.modified)}
               alt={file.fileName}
               type={file.type}
               iconSize={32}
               sx={{
-                width: '100%',
-                height: 180,
+                ...previewSx(file),
                 borderRadius: 1,
                 cursor: onView ? 'zoom-in' : undefined
               }}
