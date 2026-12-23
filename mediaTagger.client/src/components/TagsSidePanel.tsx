@@ -561,38 +561,42 @@ export function TagsSidePanel({
       {file && (
         <>
           {/* Header */}
-          <Box sx={{ p: 2, display: 'flex', alignItems: 'center', gap: 1 }}>
-            <Typography variant="subtitle1" fontWeight={600} noWrap sx={{ flex: 1 }}>
+          <Box sx={{ p: 2, display: 'flex', flexWrap: 'wrap', alignItems: 'center', gap: 1 }}>
+            {/* Always the whole name: a long one takes lines of its own and the buttons move below. */}
+            <Typography variant="subtitle1" fontWeight={600}
+              sx={{ flex: '1 1 auto', maxWidth: '100%', overflowWrap: 'anywhere', lineHeight: 1.35 }}>
               {file.fileName}
             </Typography>
-            {/* The file as the app has it now, not this panel's copy: a heart clicked on
-                the tile or in the viewer shows here too. */}
-            {onFavorite && (
-              <FavoriteButton on={!!file.tags.favorite}
-                onToggle={() => onFavorite([file.filePath], !file.tags.favorite)} />
-            )}
-            {canReveal && (
-              <Tooltip title="Показати у провіднику">
-                <IconButton size="small" onClick={() => revealInExplorer(file.filePath)}>
-                  <FolderOpenIcon fontSize="small" />
+            <Box sx={{ display: 'flex', alignItems: 'center', gap: 1, ml: 'auto' }}>
+              {/* The file as the app has it now, not this panel's copy: a heart clicked on
+                  the tile or in the viewer shows here too. */}
+              {onFavorite && (
+                <FavoriteButton on={!!file.tags.favorite}
+                  onToggle={() => onFavorite([file.filePath], !file.tags.favorite)} />
+              )}
+              {canReveal && (
+                <Tooltip title="Показати у провіднику">
+                  <IconButton size="small" onClick={() => revealInExplorer(file.filePath)}>
+                    <FolderOpenIcon fontSize="small" />
+                  </IconButton>
+                </Tooltip>
+              )}
+              {canOpenFile && (
+                <Tooltip title="Відкрити файл">
+                  <IconButton size="small" onClick={() => openFile(file.filePath)}>
+                    <OpenInNewIcon fontSize="small" />
+                  </IconButton>
+                </Tooltip>
+              )}
+              <Tooltip title="Видалити з диска (Delete)">
+                <IconButton size="small" onClick={() => onDelete([file])}>
+                  <DeleteIcon fontSize="small" />
                 </IconButton>
               </Tooltip>
-            )}
-            {canOpenFile && (
-              <Tooltip title="Відкрити файл">
-                <IconButton size="small" onClick={() => openFile(file.filePath)}>
-                  <OpenInNewIcon fontSize="small" />
-                </IconButton>
-              </Tooltip>
-            )}
-            <Tooltip title="Видалити з диска (Delete)">
-              <IconButton size="small" onClick={() => onDelete([file])}>
-                <DeleteIcon fontSize="small" />
+              <IconButton size="small" onClick={onClose}>
+                <CloseIcon fontSize="small" />
               </IconButton>
-            </Tooltip>
-            <IconButton size="small" onClick={onClose}>
-              <CloseIcon fontSize="small" />
-            </IconButton>
+            </Box>
           </Box>
 
           {/* Thumbnail — videos show their extracted frame */}

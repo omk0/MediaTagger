@@ -1,3 +1,4 @@
+using System.IO.Compression;
 using System.Net;
 using System.Security.Cryptography.X509Certificates;
 using System.Text.RegularExpressions;
@@ -76,7 +77,7 @@ public sealed class LegacyViewerTests : IAsyncLifetime
     public async Task Nothing_but_the_sign_in_page_is_shown_without_the_key()
     {
         var photo = Uri.EscapeDataString(Photo("a", "one.jpg", 40, 30));
-        foreach (var url in new[] { "/", "/list", $"/view?f={photo}", $"/img?f={photo}", $"/video?f={photo}&s=00" })
+        foreach (var url in new[] { "/", "/list", "/save", "/save?zip=1", $"/view?f={photo}", $"/img?f={photo}", $"/file?f={photo}", $"/video?f={photo}&s=00" })
         {
             var refused = await _http.GetAsync(url);
             Assert.Equal(HttpStatusCode.Unauthorized, refused.StatusCode);
@@ -86,6 +87,7 @@ public sealed class LegacyViewerTests : IAsyncLifetime
         Assert.Equal(HttpStatusCode.Unauthorized, (await SignIn("ABCD-EFGH-JKLM-NPQS")).StatusCode);
         Assert.Equal(HttpStatusCode.Unauthorized, (await _http.PostAsync("/login", new StringContent("x"))).StatusCode);
         Assert.Equal(HttpStatusCode.Unauthorized, (await _http.GetAsync("/list")).StatusCode);
+        Assert.Equal(HttpStatusCode.Unauthorized, (await Pick(("f", Path.Combine(_world.Library, "a", "one.jpg")), ("zip", "1"))).StatusCode);
 
         var entered = await SignIn("abcdefghjklmnpqr");
         Assert.Equal(HttpStatusCode.Redirect, entered.StatusCode);
@@ -115,9 +117,12 @@ public sealed class LegacyViewerTests : IAsyncLifetime
         File.WriteAllBytes(outside, new byte[] { 1 });
 
         foreach (var path in new[] { secret, outside, Path.GetFullPath(outside) })
-            foreach (var route in new[] { "img", "video", "view" })
+            foreach (var route in new[] { "img", "video", "view", "file" })
                 Assert.Equal(HttpStatusCode.NotFound,
                     (await _http.GetAsync($"/{route}?f={Uri.EscapeDataString(path)}")).StatusCode);
+        Assert.Equal(HttpStatusCode.NotFound, (await Pick(("f", secret), ("f", outside), ("zip", "1"))).StatusCode);
+        Assert.Equal(HttpStatusCode.NotFound,
+            (await _http.GetAsync("/save?zip=1&p=" + Uri.EscapeDataString(Path.GetDirectoryName(_world.Library)!))).StatusCode);
         Assert.Equal(HttpStatusCode.NotFound,
             (await _http.GetAsync("/list?p=" + Uri.EscapeDataString(Path.GetDirectoryName(_world.Library)!))).StatusCode);
     }
@@ -170,9 +175,60 @@ public sealed class LegacyViewerTests : IAsyncLifetime
         Assert.Contains("p003.jpg", favorite);
         var view = await _http.GetStringAsync(favorite);
         Assert.Contains("&lt;b&gt;Київ&lt;/b&gt; &amp;", view);
-        Assert.DoesNotContain("<b>", view);
+        Assert.DoesNotContain("<b>Київ", view);
         Assert.Contains("&lt;i&gt;", await _http.GetStringAsync("/list?q=%3Ci%3E"));
         Assert.Equal(LegacyViewer.PageSize, Links(await _http.GetStringAsync("/list?q=" + Uri.EscapeDataString("львів")), "/view?").Count);
+    }
+
+    private Task<HttpResponseMessage> Pick(params (string Name, string Value)[] fields) =>
+        _http.PostAsync("/save", new FormUrlEncodedContent(fields.Select(f => KeyValuePair.Create(f.Name, f.Value))));
+
+    private static async Task<ZipArchive> Archive(HttpResponseMessage answer)
+    {
+        Assert.Equal("application/zip", answer.Content.Headers.ContentType?.MediaType);
+        return new ZipArchive(new MemoryStream(await answer.Content.ReadAsByteArrayAsync()));
+    }
+
+    [Fact]
+    public async Task Picked_files_come_as_one_archive_of_the_originals()
+    {
+        await SignIn(Key);
+        var first = Photo("a", "фото.jpg", 40, 30);
+        var second = Photo("b", "фото.jpg", 30, 40);
+        Photo("b", "other.jpg", 30, 40);
+
+        var page = await (await Pick(("f", first), ("f", second), ("back", "/list?page=2"))).Content.ReadAsStringAsync();
+        Assert.Equal(2, Links(page, "/img?").Count);
+        Assert.Equal(2, Links(page, "/file?").Count);
+        Assert.Contains("/list?page=2", Links(page, "/list"));
+        Assert.DoesNotContain("evil", await (await Pick(("f", first), ("back", "//evil.example"))).Content.ReadAsStringAsync());
+
+        using var zip = await Archive(await Pick(("f", first), ("f", second), ("zip", "1")));
+        Assert.Equal(new[] { "фото.jpg", "фото (2).jpg" }, zip.Entries.Select(e => e.FullName));
+        using var copy = new MemoryStream();
+        using (var entry = zip.Entries[1].Open()) entry.CopyTo(copy);
+        Assert.Equal(File.ReadAllBytes(second), copy.ToArray());
+        Assert.Equal(File.ReadAllBytes(first), await _http.GetByteArrayAsync("/file?f=" + Uri.EscapeDataString(first)));
+    }
+
+    [Fact]
+    public async Task A_whole_listing_is_saved_in_batches()
+    {
+        await SignIn(Key);
+        _world.Folder("many", Enumerable.Range(0, 505).Select(i => ($"p{i:000}.jpg", new FileTags { Favorite = i < 12 })));
+
+        var page = await _http.GetStringAsync("/save?fav=1");
+        Assert.Equal(LegacyViewer.SaveBatch, Links(page, "/img?").Count);
+        Assert.Equal(2, Links(await _http.GetStringAsync(Assert.Single(Links(page, "/save"), l => l.Contains("from="))), "/img?").Count);
+        using (var favorites = await Archive(await _http.GetAsync(Assert.Single(Links(page, "/save"), l => l.Contains("zip=")))))
+            Assert.Equal(12, favorites.Entries.Count);
+
+        var parts = Links(await _http.GetStringAsync("/save"), "/save").Where(l => l.Contains("zip=")).ToList();
+        Assert.Equal(2, parts.Count);
+        var names = new List<string>();
+        foreach (var part in parts)
+            using (var zip = await Archive(await _http.GetAsync(part))) names.AddRange(zip.Entries.Select(e => e.Name));
+        Assert.Equal(505, names.Distinct().Count());
     }
 
     [Fact]
@@ -205,6 +261,7 @@ public sealed class LegacyViewerTests : IAsyncLifetime
         var script = Regex.Replace(await _http.GetStringAsync("/viewer.js"), @"//[^\n]*", "");
         Assert.DoesNotMatch(@"=>|`|\b(let|const|class|async|await|of|fetch|Promise)\b|classList|closest|\?\.|\?\?", script);
         var css = Regex.Replace(await _http.GetStringAsync("/viewer.css"), @"/\*.*?\*/", "", RegexOptions.Singleline);
+        Assert.Equal(Regex.Matches(css, @"-webkit-linear-gradient\(").Count, Regex.Matches(css, @"[^-]linear-gradient\(").Count);
         Assert.DoesNotMatch(@"flex|grid|calc\(|var\(|\d(vh|vw)\b|object-fit|aspect-ratio|\bgap\b", css);
     }
 
