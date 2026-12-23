@@ -24,6 +24,9 @@ const CLIENT_URL = DEV
   ? (process.env.MEDIATAGGER_CLIENT_URL || 'http://localhost:3000')
   : `${APP_ORIGIN}/index.html`
 
+// Windows picks the size it needs out of the .ico. macOS ignores this and uses the bundle's icon.
+const WINDOW_ICON = path.join(__dirname, 'icon', process.platform === 'win32' ? 'icon.ico' : 'icon.png')
+
 // What the page may load. Images and the API can live on any host (a NAS, map tiles),
 // but scripts only come from the app itself.
 const CONTENT_SECURITY_POLICY = [
@@ -230,6 +233,7 @@ async function createWindow() {
       contextIsolation: true,
       nodeIntegration: false
     },
+    icon: WINDOW_ICON,
     backgroundColor: '#0f0f0f',
     show: false
   })

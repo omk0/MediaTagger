@@ -254,6 +254,8 @@ npm run build
 # Результат у MediaTagger.Electron/dist/
 ```
 
+Іконка намальована у `MediaTagger.Electron/icon/icon.svg` (для 16–24 px — `icon-small.svg`). Після зміни малюнка виконайте `npm run icons` у `MediaTagger.Electron`: команда перезбирає `.ico` і `.png` для застосунку та сайту.
+
 ---
 
 ## API Endpoints
