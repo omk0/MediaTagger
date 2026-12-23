@@ -21,6 +21,7 @@ import { CoordinatePicker } from './CoordinatePicker'
 import { Thumbnail } from './Thumbnail'
 import { PhotoFaces } from './PhotoFaces'
 import { PlaceHint } from './PlaceHint'
+import { PlaceGuess } from './PlaceGuess'
 import { FavoriteButton, FAVORITE_COLOR } from './FavoriteButton'
 import { TagField, TagTextField, TagsField } from './TagFields'
 import { useElectron } from '../hooks/useElectron'
@@ -29,6 +30,7 @@ import { fallbackDate } from '../utils/mediaOrder'
 import { usePhoneLayout } from '../hooks/usePhoneLayout'
 import { noteTagsUsed } from '../hooks/useTagOrder'
 import { addedTags } from '../utils/tagOrder'
+import { lacksCoordinates } from '../utils/placeSource'
 import { TagWrite, mergeNames, regroup } from '../utils/tagWrites'
 import { tagWrites } from '../utils/tagWriteQueue'
 
@@ -508,6 +510,13 @@ export function TagsSidePanel({
             <TagTextField kind="places" label="Місце" placeholder="Київ, Хрещатик"
               helperText="Заповніть, щоб перезаписати місце в усіх вибраних"
               options={allTags.places} text={bulkPlace} onText={setBulkPlace} />
+            {/* Fills in the field; the button below writes it, as with anything typed there. */}
+            <PlaceGuess
+              roots={roots}
+              files={selection}
+              wanted={!bulkPlace.trim() && selection.every(f => !f.tags.place.trim() && lacksCoordinates(f))}
+              onPick={setBulkPlace}
+            />
           </Box>
 
           <Divider />
@@ -648,6 +657,12 @@ export function TagsSidePanel({
               roots={roots}
               coordinates={parseCoordinates(coordStr) ?? file.exif?.gpsCoordinates ?? null}
               place={tags.place}
+              onPick={place => applyTagChange({ place })}
+            />
+            <PlaceGuess
+              roots={roots}
+              files={selection}
+              wanted={!tags.place.trim() && !coordStr.trim() && lacksCoordinates(file)}
               onPick={place => applyTagChange({ place })}
             />
 

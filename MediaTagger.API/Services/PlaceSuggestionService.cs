@@ -24,6 +24,9 @@ public class PlaceSuggestionService
     /// photos spread along a kilometre would otherwise claim the whole neighbourhood.
     /// </summary>
     private const double ConfidentDistanceMeters = 100;
+    /// <summary>How far <see cref="GetNearest"/> looks: a town and what is around it, not the next region.</summary>
+    private const double MaxNearestMeters = 30_000;
+    private const int MaxNearest = 3;
     /// <summary>External edits to tag files do not bump the tags version, so a model is never trusted for longer.</summary>
     private static readonly TimeSpan MaxModelAge = TimeSpan.FromMinutes(1);
 
@@ -146,6 +149,27 @@ public class PlaceSuggestionService
     /// <summary>Likely places for one spot, best first — for a photo being edited, whose pin may be new.</summary>
     public List<PlaceCandidate> GetNearby(IReadOnlyList<string> roots, double lat, double lng) =>
         Rank(GetModel(roots), new Point(lat, lng));
+
+    /// <summary>
+    /// The known places closest to a spot, closest first, whatever their own reach. This is for
+    /// a guess made from another photo: unlike <see cref="GetNearby"/> it says how far each
+    /// place is, not how likely.
+    /// </summary>
+    public List<NearestPlace> GetNearest(IReadOnlyList<string> roots, double lat, double lng)
+    {
+        var at = new Point(lat, lng);
+        // One question per photo opened, so every photo of every place is looked at; a grid
+        // of cells this far across would hold most of them anyway.
+        return GetModel(roots).Places
+            .Select(place => (Place: place, Distance: place.Points.Min(p => Distance(at, p))))
+            .Where(x => x.Distance <= MaxNearestMeters)
+            .OrderBy(x => x.Distance)
+            // Photos at one and the same point: the place more of them belong to.
+            .ThenByDescending(x => x.Place.Points.Count)
+            .Take(MaxNearest)
+            .Select(x => new NearestPlace { Place = x.Place.Name, Distance = Math.Round(x.Distance) })
+            .ToList();
+    }
 
     private static List<PlaceCandidate> Rank(Model model, Point at)
     {

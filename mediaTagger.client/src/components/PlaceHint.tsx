@@ -15,6 +15,10 @@ interface Props {
   onPick: (place: string) => void
 }
 
+export function formatDistance(meters: number): string {
+  return meters < 1000 ? `${Math.round(meters)} м` : `${(meters / 1000).toFixed(1)} км`
+}
+
 /** Places already written on photos taken around the same spot, one click to use. */
 export function PlaceHint({ roots, coordinates, place, onPick }: Props) {
   const [candidates, setCandidates] = useState<PlaceCandidate[]>([])
@@ -40,7 +44,7 @@ export function PlaceHint({ roots, coordinates, place, onPick }: Props) {
       <Typography variant="caption" color="text.secondary">Поруч:</Typography>
       {candidates.map(c => (
         <Tooltip key={c.place}
-          title={`${c.distance < 1000 ? `${Math.round(c.distance)} м` : `${(c.distance / 1000).toFixed(1)} км`} до найближчого фото з цим місцем · фото поруч: ${c.support} · ${Math.round(c.confidence * 100)}%`}>
+          title={`${formatDistance(c.distance)} до найближчого фото з цим місцем · фото поруч: ${c.support} · ${Math.round(c.confidence * 100)}%`}>
           <Chip
             size="small"
             icon={<PlaceIcon />}

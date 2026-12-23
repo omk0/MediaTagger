@@ -455,6 +455,13 @@ public class PlaceCandidate
     public bool Confident { get; set; }
 }
 
+/// <summary>A known place and how far from the asked spot its closest photo was taken, in metres.</summary>
+public class NearestPlace
+{
+    public string Place { get; set; } = "";
+    public double Distance { get; set; }
+}
+
 public class PlaceSuggestion
 {
     public string FilePath { get; set; } = "";

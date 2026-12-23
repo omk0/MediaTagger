@@ -32,4 +32,14 @@ public class PlacesController : ControllerBase
         if (Math.Abs(lat) > 90 || Math.Abs(lng) > 180) return BadRequest("Coordinates out of range");
         return Ok(_places.GetNearby(roots, lat, lng));
     }
+
+    /// <summary>The closest known places however far their photos reach, within a sensible distance.</summary>
+    [HttpGet("nearest")]
+    public ActionResult<List<NearestPlace>> Nearest([FromQuery] string[] rootPath, [FromQuery] double lat, [FromQuery] double lng)
+    {
+        var roots = FileSystemService.Collapse(rootPath);
+        if (roots.Length == 0) return BadRequest("Folder not found");
+        if (Math.Abs(lat) > 90 || Math.Abs(lng) > 180) return BadRequest("Coordinates out of range");
+        return Ok(_places.GetNearest(roots, lat, lng));
+    }
 }

@@ -26,11 +26,14 @@ public static class ApiFeatures
     /// ignores the field in a search, which would then return every file.
     /// </summary>
     public const string Favorites = "favorites";
+    /// <summary>The closest known places by distance, past their own reach: <c>/api/places/nearest</c>.</summary>
+    public const string PlacesNearest = "places-nearest";
     public const string Backup = "backup";
     public const string ThumbnailCache = "thumbnail-cache";
 
     public static readonly string[] All =
     {
-        Recaps, UnnamedFaces, GroupRules, GroupRulesReapply, FaceRejections, FaceRescan, Favorites, Backup, ThumbnailCache
+        Recaps, UnnamedFaces, GroupRules, GroupRulesReapply, FaceRejections, FaceRescan, Favorites, PlacesNearest,
+        Backup, ThumbnailCache
     };
 }

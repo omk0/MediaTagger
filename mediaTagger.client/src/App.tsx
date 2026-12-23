@@ -40,6 +40,7 @@ import {
 } from './api/client'
 import { remoteHides } from './remoteUi'
 import { useFeature } from './useFeature'
+import { useNoteViewed, useRefreshedPlaceSource } from './hooks/usePlaceSource'
 import { describeApiError } from './utils/apiErrors'
 import { GroupChange, regroup } from './utils/tagWrites'
 import { sortFiles, groupFiles, SortField, SortDir, GroupField } from './utils/mediaOrder'
@@ -245,6 +246,10 @@ export default function App() {
     const chosen = new Set(selectedPaths)
     return files.filter(f => chosen.has(f.filePath))
   }, [files, selectedPaths])
+
+  // One file with the panel open is a file looked at; the viewer notes its own.
+  useNoteViewed(selection.length === 1 ? selection[0] : null)
+  useRefreshedPlaceSource(files)
 
   // The open photo as the list has it now. Tags saved in the viewer's sidebar patch the
   // list, and the viewer's chips and the sidebar, coming back to a photo, must see them.
