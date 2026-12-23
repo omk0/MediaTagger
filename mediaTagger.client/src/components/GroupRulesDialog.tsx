@@ -1,7 +1,7 @@
 import { useEffect, useRef, useState } from 'react'
 import {
   Dialog, DialogTitle, DialogContent, DialogActions, Button, Typography, Box, Paper,
-  Switch, Autocomplete, TextField, Chip, MenuItem, Checkbox, FormControlLabel,
+  Switch, TextField, MenuItem, Checkbox, FormControlLabel,
   IconButton, Tooltip, CircularProgress
 } from '@mui/material'
 import AddIcon from '@mui/icons-material/Add'
@@ -12,6 +12,7 @@ import {
 import { isFeatureUnsupported } from '../features'
 import { usePhoneLayout } from '../hooks/usePhoneLayout'
 import { useFeature } from '../useFeature'
+import { TagField, TagsField } from './TagFields'
 
 // Edits save themselves once they pause; the counts follow a little sooner.
 const SAVE_DELAY_MS = 600
@@ -36,13 +37,13 @@ const isComplete = (rule: GroupRule) => !!rule.group.trim() && rule.people.lengt
 const n = (value: number) => value.toLocaleString('uk-UA')
 
 function summary(rule: GroupRule, count: GroupRuleCount | undefined): string {
-  if (!rule.group.trim()) return 'Вкажіть групу'
+  if (!rule.group.trim()) return 'Вкажіть компанію'
   if (!rule.people.length) return 'Додайте хоча б одну людину'
   if (!count) return 'Підрахунок…'
   const off = rule.enabled ? '' : 'Вимкнене. '
   if (!count.matches) return `${off}Поки жодне фото не підходить`
   return `${off}Підходить ${n(count.matches)} фото, ` +
-    (count.missing ? `без групи — ${n(count.missing)}` : 'у всіх група вже є')
+    (count.missing ? `без компанії — ${n(count.missing)}` : 'у всіх компанія вже є')
 }
 
 function RuleCard({ rule, count, allTags, busy, onChange, onDelete, onApply }: {
@@ -65,15 +66,12 @@ function RuleCard({ rule, count, allTags, busy, onChange, onDelete, onApply }: {
           <Switch size="small" checked={rule.enabled} onChange={e => onChange({ enabled: e.target.checked })} />
         </Tooltip>
         {/* autoSelect keeps what was typed when the field loses focus. */}
-        <Autocomplete
-          freeSolo autoSelect selectOnFocus handleHomeEndKeys
+        <TagField
+          kind="groups" label="Компанія" placeholder="Сім'я, Друзі..." autoSelect
           sx={{ flex: 1, opacity: rule.enabled ? 1 : 0.6 }}
           options={allTags.groups}
           value={rule.group || null}
           onChange={(_, value) => onChange({ group: typeof value === 'string' ? value.trim() : '' })}
-          renderInput={params => (
-            <TextField {...params} size="small" label="Група" placeholder="Сім'я, Друзі..." />
-          )}
         />
         <Tooltip title="Видалити правило">
           <IconButton size="small" onClick={onDelete}>
@@ -96,39 +94,18 @@ function RuleCard({ rule, count, allTags, busy, onChange, onDelete, onApply }: {
           )}
         </Box>
 
-        <Autocomplete
-          multiple freeSolo
-          options={allTags.people}
-          value={rule.people}
-          onChange={(_, v) => onChange({ people: v as string[] })}
-          renderTags={(val, getProps) =>
-            val.map((opt, i) => <Chip label={opt} size="small" {...getProps({ index: i })} key={i} />)
-          }
-          renderInput={params => (
-            <TextField {...params} size="small" label="Люди" placeholder="Додати людину..." />
-          )}
-        />
+        <TagsField kind="people" label="Люди" placeholder="Додати людину..."
+          options={allTags.people} value={rule.people} onChange={people => onChange({ people })} />
 
         <FormControlLabel sx={{ mt: -1, alignSelf: 'flex-start' }}
           control={<Checkbox size="small" checked={rule.onlyThese}
             onChange={e => onChange({ onlyThese: e.target.checked })} />}
           label={<Typography variant="body2">і нікого, крім них</Typography>} />
 
-        <Autocomplete
-          multiple freeSolo
-          sx={{ mt: -1 }}
-          options={allTags.places}
-          value={rule.places}
-          onChange={(_, v) => onChange({ places: v as string[] })}
-          renderTags={(val, getProps) =>
-            val.map((opt, i) => <Chip label={opt} size="small" color="success" {...getProps({ index: i })} key={i} />)
-          }
-          renderInput={params => (
-            <TextField {...params} size="small" label="Місце"
-              placeholder={rule.places.length ? '' : 'Будь-яке'}
-              helperText="Якщо вказати, місце фото має містити одне з цих слів" />
-          )}
-        />
+        <TagsField kind="places" label="Місце" chipColor="success" sx={{ mt: -1 }}
+          placeholder={rule.places.length ? '' : 'Будь-яке'}
+          helperText="Якщо вказати, місце фото має містити одне з цих слів"
+          options={allTags.places} value={rule.places} onChange={places => onChange({ places })} />
       </Box>
 
       <Box sx={{ display: 'flex', alignItems: 'center', gap: 1 }}>
@@ -249,9 +226,9 @@ export function GroupRulesDialog({ open, roots, allTags, onApplied, onClose }: P
       const files = Object.keys(res.data.ruleGroups).length
       if (files) onApplied(res.data.ruleGroups)
       setNote({
-        text: !files ? 'Нових фото для груп не знайшлося'
-          : rule ? `Групу «${rule.group}» додано на ${n(files)} фото`
-          : `Групи додано на ${n(files)} фото`
+        text: !files ? 'Нових фото для компаній не знайшлося'
+          : rule ? `Компанію «${rule.group}» додано на ${n(files)} фото`
+          : `Компанії додано на ${n(files)} фото`
       })
       setCountsVersion(v => v + 1)
     } catch {
@@ -272,12 +249,12 @@ export function GroupRulesDialog({ open, roots, allTags, onApplied, onClose }: P
 
   return (
     <Dialog open={open} onClose={close} maxWidth="sm" fullWidth fullScreen={phone} scroll="paper">
-      <DialogTitle>Правила груп</DialogTitle>
+      <DialogTitle>Правила компаній</DialogTitle>
       <DialogContent dividers>
         <Typography variant="body2" color="text.secondary" sx={{ mb: 2 }}>
-          Група додається до фото сама, щойно на ньому позначають людей чи місце: у панелі тегів,
-          для кількох фото одразу або підтвердженням облич. Правила лише додають групи і не знімають їх.
-          Фото, позначені раніше, отримають групу кнопкою «Додати».
+          Компанія додається до фото сама, щойно на ньому позначають людей чи місце: у панелі тегів,
+          для кількох фото одразу або підтвердженням облич. Правила лише додають компанії і не знімають їх.
+          Фото, позначені раніше, отримають компанію кнопкою «Додати».
         </Typography>
 
         {offered === false || unsupported ? (

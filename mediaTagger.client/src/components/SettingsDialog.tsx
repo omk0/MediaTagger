@@ -2,13 +2,14 @@ import { useEffect, useState } from 'react'
 import {
   Dialog, DialogTitle, DialogContent, DialogActions, Button, Typography,
   RadioGroup, FormControlLabel, Radio, Box, Slider, Switch, Divider, CircularProgress,
-  Autocomplete, TextField, FormControl, InputLabel, Select, MenuItem
+  TextField, FormControl, InputLabel, Select, MenuItem
 } from '@mui/material'
 import {
   AppSettings, VideoFaceMode, FaceDeviceInfo, facesApi, settingsApi, FEATURES, FEATURE_UNSUPPORTED
 } from '../api/client'
 import { useFeature } from '../useFeature'
 import { ServerConnect } from './ServerConnect'
+import { TagField } from './TagFields'
 import { usePhoneLayout } from '../hooks/usePhoneLayout'
 
 const VIDEO_MODES: { value: VideoFaceMode; label: string; hint: string }[] = [
@@ -112,17 +113,11 @@ export function SettingsDialog({ open, settings, people, onChange, onClose, onOp
         <Divider sx={{ my: 2 }} />
 
         <Typography variant="subtitle2" gutterBottom>Фотограф за замовчуванням</Typography>
-        <Autocomplete
-          freeSolo
+        <TagField kind="photographers" placeholder="Нікого" sx={{ mt: 1 }}
           autoSelect
-          selectOnFocus
-          handleHomeEndKeys
           options={people}
           value={settings.defaultPhotographer || null}
           onChange={(_, value) => save({ defaultPhotographer: typeof value === 'string' ? value.trim() : '' })}
-          renderInput={(params) => (
-            <TextField {...params} size="small" placeholder="Нікого" sx={{ mt: 1 }} />
-          )}
         />
         <Typography variant="caption" color="text.secondary" display="block" lineHeight={1.4} sx={{ mt: 0.5 }}>
           Підставляється на фото, де фотографа ще не вказували, і зберігається разом
@@ -133,9 +128,9 @@ export function SettingsDialog({ open, settings, people, onChange, onClose, onOp
 
         <Box sx={{ display: 'flex', alignItems: 'center', gap: 1 }}>
           <Box sx={{ flex: 1 }}>
-            <Typography variant="subtitle2">Групи людей</Typography>
+            <Typography variant="subtitle2">Компанії</Typography>
             <Typography variant="caption" color="text.secondary" display="block" lineHeight={1.4}>
-              Додавати фото до групи за тим, хто на ньому є.
+              Додавати фото до компанії за тим, хто на ньому є.
             </Typography>
           </Box>
           <Button size="small" onClick={onOpenGroupRules}>Правила</Button>

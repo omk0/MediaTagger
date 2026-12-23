@@ -1,6 +1,6 @@
 import React, { useState } from 'react'
 import {
-  Box, TextField, Autocomplete, Chip, Button,
+  Box, TextField, Button,
   Popover, Stack, Typography, IconButton, Tooltip
 } from '@mui/material'
 import SearchIcon from '@mui/icons-material/Search'
@@ -10,6 +10,7 @@ import FavoriteIcon from '@mui/icons-material/Favorite'
 import FavoriteBorderIcon from '@mui/icons-material/FavoriteBorder'
 import { SearchRequest } from '../api/client'
 import { FAVORITE_COLOR } from './FavoriteButton'
+import { TagsField } from './TagFields'
 
 interface Props {
   allTags: { people: string[]; groups: string[]; albums: string[] }
@@ -119,32 +120,14 @@ export function SearchBar({ allTags, roots, onSearch, favorites = false }: Props
         <Stack spacing={2} sx={{ p: 2, width: 300 }}>
           <Typography variant="subtitle2" fontWeight={600}>Фільтри</Typography>
 
-          <Autocomplete
-            multiple options={allTags.people} value={filterPeople}
-            onChange={(_, v) => setFilterPeople(v)}
-            renderTags={(val, getProps) =>
-              val.map((opt, i) => <Chip label={opt} size="small" {...getProps({ index: i })} key={i} />)
-            }
-            renderInput={(params) => <TextField {...params} label="Люди" size="small" />}
-          />
+          <TagsField listedOnly kind="people" label="Люди"
+            options={allTags.people} value={filterPeople} onChange={setFilterPeople} />
 
-          <Autocomplete
-            multiple options={allTags.albums} value={filterAlbums}
-            onChange={(_, v) => setFilterAlbums(v)}
-            renderTags={(val, getProps) =>
-              val.map((opt, i) => <Chip label={opt} size="small" color="info" {...getProps({ index: i })} key={i} />)
-            }
-            renderInput={(params) => <TextField {...params} label="Альбоми" size="small" />}
-          />
+          <TagsField listedOnly kind="albums" label="Альбоми" chipColor="info"
+            options={allTags.albums} value={filterAlbums} onChange={setFilterAlbums} />
 
-          <Autocomplete
-            multiple options={allTags.groups} value={filterGroups}
-            onChange={(_, v) => setFilterGroups(v)}
-            renderTags={(val, getProps) =>
-              val.map((opt, i) => <Chip label={opt} size="small" color="secondary" {...getProps({ index: i })} key={i} />)
-            }
-            renderInput={(params) => <TextField {...params} label="Групи" size="small" />}
-          />
+          <TagsField listedOnly kind="groups" label="Компанії" chipColor="secondary"
+            options={allTags.groups} value={filterGroups} onChange={setFilterGroups} />
 
           <Button variant="contained" onClick={() => { handleSearch(); setFilterAnchor(null) }}>
             Застосувати

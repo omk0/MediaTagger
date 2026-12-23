@@ -16,7 +16,7 @@ function servingOrigin(): string | undefined {
 // Where the UI calls the API. Electron's runtime value wins (a packaged app
 // pointed at a NAS), then the API that served this page, then the Vite env,
 // then this machine.
-const API_ORIGIN: string = (
+export const API_ORIGIN: string = (
   (typeof window !== 'undefined' ? window.electronAPI?.apiOrigin : undefined) ||
   servingOrigin() ||
   import.meta.env.MEDIATAGGER_API_URL ||

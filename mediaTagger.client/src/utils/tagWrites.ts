@@ -1,0 +1,74 @@
+import type { FileTags } from '../api/client'
+
+/** Adds the names not there yet, keeping the existing order and ignoring case-only repeats. */
+export function mergeNames(existing: string[], added: string[]): string[] {
+  const known = new Set(existing.map(p => p.toLowerCase()))
+  return [...existing, ...added.filter(p => !known.has(p.toLowerCase()))]
+}
+
+/** A write of a file's tags that has been promised, whether or not it is on its way yet. */
+export interface TagWrite { path: string; tags: FileTags }
+
+/**
+ * Sends tag writes one at a time, in the order they were asked for. A write carries all of
+ * the file's tags, so of two under way at once the older could land last and undo the newer.
+ */
+export class TagWrites {
+  private readonly put: (path: string, tags: FileTags) => Promise<string[]>
+  // Promised but not sent: still open to change.
+  private readonly unsent = new Set<TagWrite>()
+  // By file, the newest write until it is settled.
+  private readonly newest = new Map<string, TagWrite>()
+  private tail: Promise<unknown> | null = null
+
+  /** put writes the tags and resolves to the groups the group rules added on top. */
+  constructor(put: (path: string, tags: FileTags) => Promise<string[]>) {
+    this.put = put
+  }
+
+  /** Notes a write to be sent later, in place of an earlier one that has not been sent. */
+  promise(path: string, tags: FileTags, instead?: TagWrite | null): TagWrite {
+    if (instead) this.unsent.delete(instead)
+    const write = { path, tags }
+    this.unsent.add(write)
+    this.newest.set(path, write)
+    return write
+  }
+
+  /**
+   * The tags last promised for a file while they are not saved yet. The app's copy of the
+   * file is older than that, and an edit built on it would take the promised tags off.
+   */
+  promised(path: string): FileTags | undefined {
+    return this.newest.get(path)?.tags
+  }
+
+  /** Sends a promised write once everything before it is done; resolves to the groups rules added. */
+  send(write: TagWrite): Promise<string[]> {
+    return this.inOrder(async () => {
+      this.unsent.delete(write)
+      try {
+        const added = await this.put(write.path, write.tags)
+        // Writes still waiting were built without these groups, and would take them off again.
+        if (added.length) {
+          for (const next of this.unsent) {
+            if (next.path === write.path) next.tags = { ...next.tags, groups: mergeNames(next.tags.groups, added) }
+          }
+        }
+        return added
+      } finally {
+        if (this.newest.get(write.path) === write) this.newest.delete(write.path)
+      }
+    })
+  }
+
+  /** Runs any other tag write in the same line. With nothing ahead of it, it starts right away. */
+  inOrder<T>(job: () => Promise<T>): Promise<T> {
+    const result = this.tail ? this.tail.then(job) : job()
+    const settled: Promise<unknown> = result.catch(() => {}).then(() => {
+      if (this.tail === settled) this.tail = null
+    })
+    this.tail = settled
+    return result
+  }
+}

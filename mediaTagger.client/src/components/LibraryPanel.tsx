@@ -93,7 +93,7 @@ export function LibraryPanel({ roots, refreshKey, active, onFilter, onPeopleRena
     { label: 'Альбоми', icon: <PhotoAlbumIcon fontSize="small" />, items: stats?.albums ?? [], filterKey: 'albums' as const },
     { label: 'Люди',    icon: <PeopleIcon fontSize="small" />,     items: stats?.people ?? [], filterKey: 'people' as const },
     { label: 'Місця',   icon: <LocationOnIcon fontSize="small" />, items: stats?.places ?? [], filterKey: 'place' as const },
-    { label: 'Групи',   icon: <GroupsIcon fontSize="small" />,     items: stats?.groups ?? [], filterKey: 'groups' as const },
+    { label: 'Компанії', icon: <GroupsIcon fontSize="small" />,     items: stats?.groups ?? [], filterKey: 'groups' as const },
   ]
 
   const current = tabs[tab]
@@ -169,10 +169,10 @@ export function LibraryPanel({ roots, refreshKey, active, onFilter, onPeopleRena
       {current.filterKey === 'groups' && (
         <Box sx={{ display: 'flex', alignItems: 'center', gap: 1, px: 1.5, py: 1, flexShrink: 0 }}>
           <Typography variant="body2" color="text.secondary" sx={{ flex: 1 }}>
-            Фото можуть потрапляти в групи самі — за тим, хто на них є
+            Фото можуть потрапляти в компанії самі — за тим, хто на них є
           </Typography>
           <Button size="small" startIcon={<RuleIcon fontSize="small" />} onClick={onOpenGroupRules}>
-            Правила груп
+            Правила компаній
           </Button>
         </Box>
       )}

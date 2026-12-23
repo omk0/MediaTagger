@@ -43,6 +43,7 @@ import { useFeature } from './useFeature'
 import { describeApiError } from './utils/apiErrors'
 import { sortFiles, groupFiles, SortField, SortDir, GroupField } from './utils/mediaOrder'
 import { useElectron } from './hooks/useElectron'
+import { notePersonRenamed, noteTagsUsed } from './hooks/useTagOrder'
 
 /**
  * Where dialogs, menus and tooltips are attached. A fullscreen photo shows only its
@@ -597,6 +598,8 @@ export default function App() {
         }
       : f)))
     rememberTags({ ...applied, groups: [...applied.groups, ...Object.values(ruleGroups).flat()] })
+    // Groups the rules added are not the user's pick, so they do not move up.
+    noteTagsUsed(applied)
     markTagsChanged()
   }, [rememberTags, markTagsChanged])
 
@@ -667,6 +670,7 @@ export default function App() {
       }
       return { ...f, tags: { ...f.tags, people } }
     }))
+    notePersonRenamed(from, target)
     setAllTags(prev => ({
       ...prev,
       people: withSuggestions(prev.people.filter(p => !sources.has(p.toLowerCase())), [target])
