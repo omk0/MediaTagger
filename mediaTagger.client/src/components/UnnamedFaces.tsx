@@ -3,6 +3,7 @@ import { Box, Button, TextField, Typography } from '@mui/material'
 import { facesApi, FaceSuggestion, MediaFile, FEATURES, FEATURE_UNSUPPORTED } from '../api/client'
 import { isFeatureUnsupported } from '../features'
 import { useFeature } from '../useFeature'
+import { useOrderedTags } from '../hooks/useTagOrder'
 import { FaceHover, faceFile, FACE_CARD_SIZE } from './FaceCard'
 import { LightboxViewer } from './LightboxViewer'
 
@@ -30,6 +31,8 @@ export function UnnamedFaces({
   const [busy, setBusy] = useState(false)
   const unnamed = useFeature(FEATURES.unnamedFaces)
   const current = queue?.[0]
+  // The browser's own list keeps the order it is given, so it follows the other dropdowns.
+  const orderedNames = useOrderedTags('people', names)
   const [openFile, setOpenFile] = useState<MediaFile | null>(null)
   const [openFullscreen, setOpenFullscreen] = useState(false)
 
@@ -119,7 +122,7 @@ export function UnnamedFaces({
           inputProps={{ list: 'unnamed-face-names' }}
           sx={{ mt: 0.5 }} />
         <datalist id="unnamed-face-names">
-          {names.map(name => <option key={name} value={name} />)}
+          {orderedNames.map(name => <option key={name} value={name} />)}
         </datalist>
         <Box sx={{ display: 'flex', gap: 1, mt: 0.75 }}>
           <Button size="small" variant="contained" disabled={busy || !draft.trim()} onClick={() => void addName()}>

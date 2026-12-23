@@ -1,11 +1,12 @@
 import React, { useEffect, useState } from 'react'
 import {
-  Box, Typography, IconButton, Tooltip, Popover, Autocomplete, TextField, CircularProgress
+  Box, Typography, IconButton, Tooltip, Popover, CircularProgress
 } from '@mui/material'
 import AddIcon from '@mui/icons-material/Add'
 import CloseIcon from '@mui/icons-material/Close'
 import { facesApi, FileFace, MediaFile } from '../api/client'
 import { FaceAvatar } from './FaceAvatar'
+import { TagField } from './TagFields'
 
 const AVATAR_SIZE = 48
 
@@ -130,20 +131,20 @@ export function PhotoFaces({ roots, file, people, allPeople, onAddPerson }: Prop
         open={!!naming}
         anchorEl={naming?.anchor}
         onClose={() => setNaming(null)}
+        // The field opens its list on focus, before the popover has been put in its place,
+        // and the list stays where it was opened until the window says to look again.
+        TransitionProps={{ onEntered: () => { window.dispatchEvent(new Event('resize')) } }}
         anchorOrigin={{ vertical: 'bottom', horizontal: 'center' }}
         transformOrigin={{ vertical: 'top', horizontal: 'center' }}
       >
         {naming && (
           <Box sx={{ p: 1.5, width: 260 }}>
-            <Autocomplete
-              freeSolo
+            <TagField kind="people" label="Хто це?" placeholder="Ім'я"
+              autoFocus
               openOnFocus
               options={allPeople}
               defaultValue={naming.face.person ?? naming.face.suggestion ?? null}
               onChange={(_, value) => { if (typeof value === 'string') assign(naming.face, value) }}
-              renderInput={params => (
-                <TextField {...params} autoFocus size="small" label="Хто це?" placeholder="Ім'я" />
-              )}
             />
           </Box>
         )}

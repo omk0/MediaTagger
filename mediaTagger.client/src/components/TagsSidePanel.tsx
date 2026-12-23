@@ -1,6 +1,6 @@
 import React, { useState, useEffect, useCallback, useRef } from 'react'
 import {
-  Drawer, Box, Typography, TextField, Autocomplete, Chip,
+  Drawer, Box, Typography, TextField,
   IconButton, Divider, Button, Stack, Tooltip
 } from '@mui/material'
 import CloseIcon from '@mui/icons-material/Close'
@@ -22,10 +22,15 @@ import { Thumbnail } from './Thumbnail'
 import { PhotoFaces } from './PhotoFaces'
 import { PlaceHint } from './PlaceHint'
 import { FavoriteButton, FAVORITE_COLOR } from './FavoriteButton'
+import { TagField, TagTextField, TagsField } from './TagFields'
 import { useElectron } from '../hooks/useElectron'
 import { describeApiError } from '../utils/apiErrors'
 import { fallbackDate } from '../utils/mediaOrder'
 import { usePhoneLayout } from '../hooks/usePhoneLayout'
+import { noteTagsUsed } from '../hooks/useTagOrder'
+import { addedTags } from '../utils/tagOrder'
+import { TagWrite, mergeNames, regroup } from '../utils/tagWrites'
+import { tagWrites } from '../utils/tagWriteQueue'
 
 // Long enough that adding three tags in a row is one write, short enough that
 // closing the panel straight after a click still lands.
@@ -116,12 +121,6 @@ function parseCoordinates(text: string): Coordinates | null {
   return { lat, lng }
 }
 
-/** Adds the names not there yet, keeping the existing order and ignoring case-only repeats. */
-function mergeNames(existing: string[], added: string[]): string[] {
-  const known = new Set(existing.map(p => p.toLowerCase()))
-  return [...existing, ...added.filter(p => !known.has(p.toLowerCase()))]
-}
-
 /**
  * The people field, with copy and paste beside it: the same few people tend to be
  * on a run of photos, and picking them one by one on each gets old fast.
@@ -136,19 +135,8 @@ function PeopleField({ value, options, onChange, copied, onCopy }: {
 }) {
   return (
     <Box sx={{ display: 'flex', alignItems: 'flex-start', gap: 0.5 }}>
-      <Autocomplete
-        multiple freeSolo
-        sx={{ flex: 1, minWidth: 0 }}
-        options={options}
-        value={value}
-        onChange={(_, v) => onChange(v as string[])}
-        renderTags={(val, getProps) =>
-          val.map((opt, i) => <Chip label={opt} size="small" {...getProps({ index: i })} key={i} />)
-        }
-        renderInput={(params) => (
-          <TextField {...params} label="Люди" size="small" placeholder="Додати людину..." />
-        )}
-      />
+      <TagsField kind="people" label="Люди" placeholder="Додати людину..." sx={{ flex: 1, minWidth: 0 }}
+        options={options} value={value} onChange={onChange} />
       {onCopy && (
         <Tooltip title="Копіювати людей">
           <span>
@@ -215,6 +203,13 @@ export function TagsSidePanel({
   const [tags, setTags] = useState<FileTags>({
     people: [], place: '', groups: [], albums: [], notes: ''
   })
+  // The same tags, ahead of the next render: an edit that arrives before it, as from a
+  // face named a moment ago, has to build on the one before and not on what was drawn.
+  const latestTags = useRef(tags)
+  const editTags = useCallback((next: FileTags) => {
+    latestTags.current = next
+    setTags(next)
+  }, [])
   // The place last written (or queued) for this file. It is the place field's
   // value: left to itself, the Autocomplete would carry the previous photo's pick
   // over, and choosing that same place here would then look like no change — shown
@@ -237,7 +232,7 @@ export function TagsSidePanel({
   const [bulkResult, setBulkResult] = useState<string | null>(null)
   const autoSaveTimer = useRef<ReturnType<typeof setTimeout>>()
   // Holds a write that has been promised to the user but not yet sent.
-  const pending = useRef<{ path: string; tags: FileTags } | null>(null)
+  const pending = useRef<TagWrite | null>(null)
   const onAutoSavedRef = useRef(onAutoSaved)
   onAutoSavedRef.current = onAutoSaved
   // A write can land after the panel moved on to another photo.
@@ -249,20 +244,27 @@ export function TagsSidePanel({
   useEffect(() => {
     if (file) {
       // Only shown until something on the photo is saved, which writes it along.
-      setTags({ ...file.tags, photographer: file.tags.photographer ?? (defaultPhotographer || null) })
-      setSavedPlace(file.tags.place)
-      setCoordStr(
-        file.tags.coordinates
-          ? `${file.tags.coordinates.lat}, ${file.tags.coordinates.lng}`
-          : ''
-      )
-      setDateTakenStr(toDateTimeLocal(file.tags.dateTaken ?? fallbackDate(file)?.iso))
+      // Coming back to a photo whose write is still on its way, the promised tags are the newer.
+      const saved = tagWrites.promised(file.filePath) ?? file.tags
+      editTags({ ...saved, photographer: saved.photographer ?? (defaultPhotographer || null) })
+      setSavedPlace(saved.place)
+      setCoordStr(saved.coordinates ? `${saved.coordinates.lat}, ${saved.coordinates.lng}` : '')
+      setDateTakenStr(toDateTimeLocal(saved.dateTaken ?? fallbackDate(file)?.iso))
       setAutoSave('idle')
       setSaveError('')
       setRuleAdded([])
     }
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [file?.filePath])
+
+  // Rules run over the library may change the groups of the photo shown here. The next edit
+  // saves all the tags, so it has to start from the new groups.
+  useEffect(() => tagWrites.onRegrouped(change => {
+    const path = shownPath.current
+    if (!path || !(change.added[path] || change.removed[path])) return
+    editTags({ ...latestTags.current, groups: regroup(latestTags.current.groups, path, change) })
+    setRuleAdded([])
+  }), [editTags])
 
   // A different selection starts from empty fields, and drops any stale result note.
   useEffect(() => {
@@ -282,9 +284,10 @@ export function TagsSidePanel({
         place: bulkPlace.trim() || undefined,
         photographer: bulkPhotographer.trim() || undefined
       }
-      const res = await mediaApi.bulkAddTags(request)
+      // After any single-file write still owed: that one replaces all the tags of its file.
+      const res = await tagWrites.inOrder(() => mediaApi.bulkAddTags(request))
       const ruled = Object.keys(res.data.ruleGroups ?? {}).length
-      setBulkResult(`Оновлено файлів: ${res.data.updated}` + (ruled ? ` · правила додали групу на ${ruled}` : ''))
+      setBulkResult(`Оновлено файлів: ${res.data.updated}` + (ruled ? ` · правила додали компанію на ${ruled}` : ''))
       setBulkPeople([]); setBulkGroups([]); setBulkAlbums([]); setBulkPlace(''); setBulkPhotographer('')
       onSaved(request, res.data.ruleGroups)
     } catch (e) {
@@ -318,21 +321,26 @@ export function TagsSidePanel({
     return finalTags
   }, [coordStr, dateTakenStr, file])
 
-  const write = useCallback(async (path: string, payload: FileTags) => {
-    const res = await mediaApi.updateTags(path, payload)
-    const added = res.data?.ruleGroups?.[path] ?? []
-    if (added.length) {
-      // A write still waiting was built without them, and would take them off again.
-      const owed = pending.current
-      if (owed?.path === path)
-        pending.current = { path, tags: { ...owed.tags, groups: mergeNames(owed.tags.groups, added) } }
-      if (shownPath.current === path) {
-        setTags(t => ({ ...t, groups: mergeNames(t.groups, added) }))
-        setRuleAdded(added)
-      }
+  const write = useCallback(async (owed: TagWrite) => {
+    const { path } = owed
+    const added = await tagWrites.send(owed)
+    if (added.length && shownPath.current === path) {
+      editTags({ ...latestTags.current, groups: mergeNames(latestTags.current.groups, added) })
+      setRuleAdded(added)
     }
-    onAutoSavedRef.current?.(path, added.length ? { ...payload, groups: mergeNames(payload.groups, added) } : payload)
-  }, [])
+    onAutoSavedRef.current?.(path, added.length ? { ...owed.tags, groups: mergeNames(owed.tags.groups, added) } : owed.tags)
+  }, [editTags])
+
+  /** Sends a write and says how it went, unless the panel shows another photo or a newer write is owed. */
+  const writeAndReport = useCallback(async (owed: TagWrite) => {
+    const current = () => shownPath.current === owed.path && !tagWrites.promised(owed.path)
+    try {
+      await write(owed)
+      if (current()) { setAutoSave('saved'); setSaveError('') }
+    } catch (e) {
+      if (current()) { setSaveError(describeApiError(e, '')); setAutoSave('error') }
+    }
+  }, [write])
 
   /** Sends a promised write immediately — used when the panel is about to go away. */
   const flushPending = useCallback(() => {
@@ -340,31 +348,25 @@ export function TagsSidePanel({
     const owed = pending.current
     if (!owed) return
     pending.current = null
-    write(owed.path, owed.tags).catch(() => {})
-  }, [write])
+    void writeAndReport(owed)
+  }, [writeAndReport])
 
   // Switching files or closing the panel must not swallow a tag the user just added.
   useEffect(() => flushPending, [file?.filePath, flushPending])
 
   /** Promises a write and sends it once nothing else has been edited for <paramref name="delay"/> ms. */
   const queueWrite = (path: string, payload: FileTags, delay: number) => {
-    pending.current = { path, tags: payload }
+    pending.current = tagWrites.promise(path, payload, pending.current)
     setAutoSave('saving')
     setSaveError('')
     setRuleAdded([])
 
     clearTimeout(autoSaveTimer.current)
-    autoSaveTimer.current = setTimeout(async () => {
+    autoSaveTimer.current = setTimeout(() => {
       const owed = pending.current
       if (!owed) return
       pending.current = null
-      try {
-        await write(owed.path, owed.tags)
-        setAutoSave('saved')
-      } catch (e) {
-        setSaveError(describeApiError(e, ''))
-        setAutoSave('error')
-      }
+      void writeAndReport(owed)
     }, delay)
   }
 
@@ -374,8 +376,9 @@ export function TagsSidePanel({
    */
   const applyTagChange = (patch: Partial<FileTags>, coordText?: string) => {
     if (!file) return
-    const next = { ...tags, ...patch }
-    setTags(next)
+    const next = { ...latestTags.current, ...patch }
+    noteTagsUsed(addedTags({ ...latestTags.current, place: savedPlace }, next))
+    editTags(next)
     setSavedPlace(next.place)
     queueWrite(file.filePath, buildTags(next, coordText), AUTOSAVE_DELAY_MS)
   }
@@ -386,9 +389,22 @@ export function TagsSidePanel({
    */
   const applyTextChange = (patch: Partial<FileTags>, coordText?: string, dateText?: string) => {
     if (!file) return
-    const next = { ...tags, ...patch }
-    setTags(next)
+    const next = { ...latestTags.current, ...patch }
+    editTags(next)
     queueWrite(file.filePath, buildTags({ ...next, place: savedPlace }, coordText, dateText), TEXT_AUTOSAVE_DELAY_MS)
+  }
+
+  /** Naming a face takes a moment, and the panel may be on another photo by the time it is done. */
+  const addNamedPerson = async (path: string, person: string) => {
+    if (shownPath.current === path) {
+      applyTagChange({ people: mergeNames(latestTags.current.people, [person]) })
+      return
+    }
+    const request: BulkTagsRequest = { filePaths: [path], people: [person], groups: [], albums: [] }
+    try {
+      const res = await tagWrites.inOrder(() => mediaApi.bulkAddTags(request))
+      onSaved(request, res.data.ruleGroups)
+    } catch { /* the photo is no longer on screen to say so on; its face keeps the name */ }
   }
 
   const handleSave = async () => {
@@ -396,22 +412,17 @@ export function TagsSidePanel({
     setSaving(true)
     // The button covers everything, so any chip write still owed is redundant.
     clearTimeout(autoSaveTimer.current)
+    const owed = tagWrites.promise(file.filePath, buildTags(tags), pending.current)
     pending.current = null
+    // A place only typed so far is applied by this button.
+    noteTagsUsed(addedTags({ ...tags, place: savedPlace }, tags))
     setSavedPlace(tags.place)
     setRuleAdded([])
-    try {
-      // write() reports the new tags upward, which patches the grid in place. Asking
-      // for a folder reload here instead would blank the view and drop the selection,
-      // which looks like the whole page reloading.
-      await write(file.filePath, buildTags(tags))
-      setAutoSave('saved')
-      setSaveError('')
-    } catch (e) {
-      setSaveError(describeApiError(e, ''))
-      setAutoSave('error')
-    } finally {
-      setSaving(false)
-    }
+    // write() reports the new tags upward, which patches the grid in place. Asking
+    // for a folder reload here instead would blank the view and drop the selection,
+    // which looks like the whole page reloading.
+    await writeAndReport(owed)
+    setSaving(false)
   }
 
   const dateNote = file ? dateSourceNote(file, dateTakenStr) : null
@@ -484,69 +495,19 @@ export function TagsSidePanel({
             <PeopleField value={bulkPeople} options={allTags.people} onChange={setBulkPeople}
               copied={copiedPeople} />
 
-            <Autocomplete
-              freeSolo
-              selectOnFocus
-              handleHomeEndKeys
-              options={allTags.people}
-              inputValue={bulkPhotographer}
-              onInputChange={(_, value, reason) => { if (reason === 'input') setBulkPhotographer(value) }}
-              onChange={(_, value) => setBulkPhotographer(typeof value === 'string' ? value : '')}
-              renderInput={(params) => (
-                <TextField
-                  {...params}
-                  label="Фотограф"
-                  size="small"
-                  placeholder="Хто знімав"
-                  helperText="Заповніть, щоб перезаписати фотографа в усіх вибраних"
-                />
-              )}
-            />
+            <TagTextField kind="photographers" label="Фотограф" placeholder="Хто знімав"
+              helperText="Заповніть, щоб перезаписати фотографа в усіх вибраних"
+              options={allTags.people} text={bulkPhotographer} onText={setBulkPhotographer} />
 
-            <Autocomplete
-              multiple freeSolo
-              options={allTags.groups}
-              value={bulkGroups}
-              onChange={(_, v) => setBulkGroups(v as string[])}
-              renderTags={(val, getProps) =>
-                val.map((opt, i) => <Chip label={opt} size="small" color="secondary" {...getProps({ index: i })} key={i} />)
-              }
-              renderInput={(params) => (
-                <TextField {...params} label="Група людей" size="small" placeholder="Сім'я, Друзі..." />
-              )}
-            />
+            <TagsField kind="groups" label="Компанії" placeholder="Сім'я, Друзі..." chipColor="secondary"
+              options={allTags.groups} value={bulkGroups} onChange={setBulkGroups} />
 
-            <Autocomplete
-              multiple freeSolo
-              options={allTags.albums}
-              value={bulkAlbums}
-              onChange={(_, v) => setBulkAlbums(v as string[])}
-              renderTags={(val, getProps) =>
-                val.map((opt, i) => <Chip label={opt} size="small" color="info" {...getProps({ index: i })} key={i} />)
-              }
-              renderInput={(params) => (
-                <TextField {...params} label="Альбоми" size="small" placeholder="Літо 2023..." />
-              )}
-            />
+            <TagsField kind="albums" label="Альбоми" placeholder="Літо 2023..." chipColor="info"
+              options={allTags.albums} value={bulkAlbums} onChange={setBulkAlbums} />
 
-            <Autocomplete
-              freeSolo
-              selectOnFocus
-              handleHomeEndKeys
-              options={allTags.places}
-              inputValue={bulkPlace}
-              onInputChange={(_, value, reason) => { if (reason === 'input') setBulkPlace(value) }}
-              onChange={(_, value) => setBulkPlace(typeof value === 'string' ? value : '')}
-              renderInput={(params) => (
-                <TextField
-                  {...params}
-                  label="Місце"
-                  size="small"
-                  placeholder="Київ, Хрещатик"
-                  helperText="Заповніть, щоб перезаписати місце в усіх вибраних"
-                />
-              )}
-            />
+            <TagTextField kind="places" label="Місце" placeholder="Київ, Хрещатик"
+              helperText="Заповніть, щоб перезаписати місце в усіх вибраних"
+              options={allTags.places} text={bulkPlace} onText={setBulkPlace} />
           </Box>
 
           <Divider />
@@ -657,42 +618,30 @@ export function TagsSidePanel({
               file={file}
               people={tags.people}
               allPeople={allTags.people}
-              onAddPerson={person => applyTagChange({ people: [...tags.people, person] })}
+              onAddPerson={person => { void addNamedPerson(file.filePath, person) }}
             />
 
             {/* Its value is the file's own, so nothing picked on the photo before lingers.
                 autoSelect saves what was typed when the field loses focus. */}
-            <Autocomplete
-              freeSolo
+            <TagField kind="photographers" label="Фотограф" placeholder="Хто знімав"
+              helperText={file.tags.photographer == null && tags.photographer
+                ? 'За замовчуванням, збережеться разом з іншими тегами'
+                : 'Був поруч, але не в кадрі'}
               autoSelect
-              selectOnFocus
-              handleHomeEndKeys
               options={allTags.people}
               value={tags.photographer || null}
               onChange={(_, value) => applyTagChange({ photographer: typeof value === 'string' ? value.trim() : '' })}
-              renderInput={(params) => (
-                <TextField {...params} label="Фотограф" size="small" placeholder="Хто знімав"
-                  helperText={file.tags.photographer == null && tags.photographer
-                    ? 'За замовчуванням, збережеться разом з іншими тегами'
-                    : 'Був поруч, але не в кадрі'} />
-              )}
             />
 
-            <Autocomplete
-              freeSolo
-              selectOnFocus
-              handleHomeEndKeys
+            <TagField kind="places" label="Місце" placeholder="Київ, Хрещатик"
               options={allTags.places}
               value={savedPlace || null}
               inputValue={tags.place}
               // Typing, picking and clearing all land here so the field never shows
               // anything but this text. Only onChange saves, and it stays quiet when
               // the pick is already the saved place — then this is what puts it back.
-              onInputChange={(_, value) => setTags(t => ({ ...t, place: value }))}
+              onInputChange={(_, value) => editTags({ ...latestTags.current, place: value })}
               onChange={(_, value) => applyTagChange({ place: typeof value === 'string' ? value : '' })}
-              renderInput={(params) => (
-                <TextField {...params} label="Місце" size="small" placeholder="Київ, Хрещатик" />
-              )}
             />
 
             <PlaceHint
@@ -702,31 +651,11 @@ export function TagsSidePanel({
               onPick={place => applyTagChange({ place })}
             />
 
-            <Autocomplete
-              multiple freeSolo
-              options={allTags.groups}
-              value={tags.groups}
-              onChange={(_, v) => applyTagChange({ groups: v as string[] })}
-              renderTags={(val, getProps) =>
-                val.map((opt, i) => <Chip label={opt} size="small" color="secondary" {...getProps({ index: i })} key={i} />)
-              }
-              renderInput={(params) => (
-                <TextField {...params} label="Група людей" size="small" placeholder="Сім'я, Друзі..." />
-              )}
-            />
+            <TagsField kind="groups" label="Компанії" placeholder="Сім'я, Друзі..." chipColor="secondary"
+              options={allTags.groups} value={tags.groups} onChange={groups => applyTagChange({ groups })} />
 
-            <Autocomplete
-              multiple freeSolo
-              options={allTags.albums}
-              value={tags.albums}
-              onChange={(_, v) => applyTagChange({ albums: v as string[] })}
-              renderTags={(val, getProps) =>
-                val.map((opt, i) => <Chip label={opt} size="small" color="info" {...getProps({ index: i })} key={i} />)
-              }
-              renderInput={(params) => (
-                <TextField {...params} label="Альбоми" size="small" placeholder="Літо 2023..." />
-              )}
-            />
+            <TagsField kind="albums" label="Альбоми" placeholder="Літо 2023..." chipColor="info"
+              options={allTags.albums} value={tags.albums} onChange={albums => applyTagChange({ albums })} />
 
             <Box sx={{ display: 'flex', alignItems: 'flex-start', gap: 1 }}>
               <TextField

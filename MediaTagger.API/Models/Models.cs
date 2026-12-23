@@ -129,6 +129,14 @@ public class FileTags
     /// </summary>
     [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingDefault)]
     public bool Favorite { get; set; }
+    /// <summary>
+    /// Which of <see cref="Groups"/> a group rule added, and the id of that rule. A group not
+    /// listed here was set by hand, or by a rule before this was kept, and re-applying rules
+    /// takes it off only when told to. Like the favorite mark this is the server's own: a whole-tags write
+    /// keeps what is stored, whatever the client sends. Left out of the file when empty.
+    /// </summary>
+    [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
+    public Dictionary<string, string>? GroupsByRule { get; set; }
 }
 
 public class Coordinates
@@ -246,8 +254,9 @@ public class TagsWriteResult
 
 /// <summary>
 /// Puts photos into a group by who is on them. Whenever the people or the place on a photo
-/// change and the condition holds, the group is added to its tags. Rules only ever add a
-/// group: one taken off by hand stays off until the people on that photo change again.
+/// change and the condition holds, the group is added to its tags. By themselves rules only
+/// ever add a group: one taken off by hand stays off until the people on that photo change
+/// again. A group a rule added is taken off only when the user re-applies the rule.
 /// </summary>
 public class GroupRule
 {
@@ -287,6 +296,16 @@ public class GroupRuleCount
     public int Matches { get; set; }
     /// <summary>Of those, the ones without the group yet — what applying the rule would change.</summary>
     public int Missing { get; set; }
+    /// <summary>
+    /// Photos re-applying the rule would take a group off: the rule added it, and neither it
+    /// nor another enabled rule gives it any more.
+    /// </summary>
+    public int Losing { get; set; }
+    /// <summary>
+    /// Photos with the rule's group that no enabled rule gives, nor is known to have added.
+    /// They keep it unless a re-apply is told to take it off: it may well have been set by hand.
+    /// </summary>
+    public int Unexplained { get; set; }
 }
 
 /// <summary>Runs saved rules over photos already tagged. No ids means every enabled rule.</summary>
@@ -294,6 +313,27 @@ public class ApplyGroupRulesRequest
 {
     public List<string> RootPaths { get; set; } = new();
     public List<string>? RuleIds { get; set; }
+}
+
+/// <summary>Brings photos in line with saved rules as they are now, which can take groups off.</summary>
+public class ReapplyGroupRulesRequest : ApplyGroupRulesRequest
+{
+    /// <summary>Only count what would change, to ask before doing it.</summary>
+    public bool DryRun { get; set; }
+    /// <summary>
+    /// Also take the rules' groups off photos no rule gives them to and none is known to have
+    /// added them to, <see cref="GroupRuleCount.Unexplained"/>. Some may have been set by hand.
+    /// </summary>
+    public bool Unexplained { get; set; }
+}
+
+public class GroupRulesReapplyResult : TagsWriteResult
+{
+    /// <summary>File path → groups taken off it.</summary>
+    public Dictionary<string, List<string>> RemovedGroups { get; set; } = new();
+    /// <summary>How many photos gain a group. Filled on a dry run too, when nothing is listed by file.</summary>
+    public int Gaining { get; set; }
+    public int Losing { get; set; }
 }
 
 public class AlbumStat  { public string Name { get; set; } = ""; public int Count { get; set; } public string? CoverPath { get; set; } }

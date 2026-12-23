@@ -134,6 +134,7 @@ public class TagsService
 
                     tags.People = Merge(tags.People, request.People);
                     tags.Groups = Merge(tags.Groups, request.Groups);
+                    GroupRulesService.SetByHand(tags, request.Groups);
                     tags.Albums = Merge(tags.Albums, request.Albums);
                     if (!string.IsNullOrWhiteSpace(request.Place))
                         tags.Place = request.Place.Trim();
@@ -229,6 +230,41 @@ public class TagsService
         }
 
         result.Updated = result.RuleGroups.Count;
+        return result;
+    }
+
+    /// <summary>
+    /// Brings photos in line with changed rules, taking off the groups those rules added and no
+    /// longer give; see <see cref="GroupRulesService.Reapply"/>. Tags are read fresh, as in
+    /// <see cref="ApplyGroupRules"/>. <paramref name="rules"/> are all the rules there are.
+    /// </summary>
+    public GroupRulesReapplyResult ReapplyGroupRules(IEnumerable<string> filePaths, IReadOnlyList<GroupRule> rules,
+        IReadOnlySet<string> ids, bool unexplained = false)
+    {
+        var result = new GroupRulesReapplyResult();
+
+        foreach (var folder in filePaths.GroupBy(p => Path.GetDirectoryName(p) ?? ""))
+        {
+            lock (_writeGate)
+            {
+                // A file that cannot be read is left alone: rewriting it would drop its tags.
+                if (!TryReadTagsFile(folder.Key, out var tagsFile)) continue;
+                var changed = false;
+                foreach (var filePath in folder)
+                {
+                    if (!tagsFile.Files.TryGetValue(Path.GetFileName(filePath), out var tags)) continue;
+                    if (!GroupRulesService.Reapply(rules, ids, tags, unexplained, out var added, out var removed)) continue;
+                    if (added.Count > 0) result.RuleGroups[filePath] = added;
+                    if (removed.Count > 0) result.RemovedGroups[filePath] = removed;
+                    if (added.Count > 0 || removed.Count > 0) result.Updated++;
+                    changed = true;
+                }
+                if (changed) WriteTagsFile(folder.Key, tagsFile);
+            }
+        }
+
+        result.Gaining = result.RuleGroups.Count;
+        result.Losing = result.RemovedGroups.Count;
         return result;
     }
 
@@ -345,7 +381,8 @@ public class TagsService
 
     /// <summary>
     /// Replaces one file's tags, and reports any group the rules added to them. The favorite
-    /// mark is kept as stored; <see cref="SetFavorite"/> is what changes it.
+    /// mark is kept as stored; <see cref="SetFavorite"/> is what changes it. So is the record of
+    /// which groups rules added.
     /// </summary>
     public TagsWriteResult UpdateFileTags(string filePath, FileTags tags)
     {
@@ -356,7 +393,9 @@ public class TagsService
         {
             var tagsFile = ReadForWrite(folder);
             tagsFile.Files.TryGetValue(fileName, out var before);
-            tags.Favorite = (before ?? PeekRemoved(tagsFile, fileName))?.Favorite ?? false;
+            var stored = before ?? PeekRemoved(tagsFile, fileName);
+            tags.Favorite = stored?.Favorite ?? false;
+            GroupRulesService.KeepRecords(stored, tags);
             if (RunRules(before, tags) is { } added) result.RuleGroups[filePath] = added;
             tagsFile.Files[fileName] = tags;
             tagsFile.Removed?.Remove(fileName);

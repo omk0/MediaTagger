@@ -11,6 +11,11 @@ public static class ApiFeatures
     public const string UnnamedFaces = "unnamed-faces";
     /// <summary>Rules that add a group by who is on a photo: <c>/api/group-rules</c>, and rule groups in tag write results.</summary>
     public const string GroupRules = "group-rules";
+    /// <summary>
+    /// Taking off groups a changed rule no longer gives: <c>/api/group-rules/reapply</c>, and
+    /// <c>losing</c> and <c>unexplained</c> in the preview counts.
+    /// </summary>
+    public const string GroupRulesReapply = "group-rules-reapply";
     /// <summary>The faces answered "no", and taking that back: <c>/api/faces/rejections</c>, <c>/api/faces/unreject</c>.</summary>
     public const string FaceRejections = "face-rejections";
     /// <summary>A full or a closer rescan: <c>kind</c> on <c>/api/faces/scan</c>, and <c>/api/faces/plan</c>.</summary>
@@ -28,7 +33,7 @@ public static class ApiFeatures
 
     public static readonly string[] All =
     {
-        Recaps, UnnamedFaces, GroupRules, FaceRejections, FaceRescan, Favorites, Backup, ThumbnailCache,
-        PictureSizes
+        Recaps, UnnamedFaces, GroupRules, GroupRulesReapply, FaceRejections, FaceRescan, Favorites,
+        Backup, ThumbnailCache, PictureSizes
     };
 }

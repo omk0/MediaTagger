@@ -156,7 +156,7 @@ public class GroupRulesService
     }
 
     public static bool HasGroup(FileTags tags, string group) =>
-        (tags.Groups ?? new()).Any(g => g.Trim().Equals(group.Trim(), StringComparison.OrdinalIgnoreCase));
+        (tags.Groups ?? new()).Any(g => SameGroup(g, group));
 
     /// <summary>Adds the groups of every enabled rule the photo meets, returning those that were new.</summary>
     public static List<string> Apply(IEnumerable<GroupRule> rules, FileTags tags)
@@ -165,11 +165,127 @@ public class GroupRulesService
         foreach (var rule in rules)
         {
             if (!rule.Enabled || !Matches(rule, tags) || HasGroup(tags, rule.Group)) continue;
-            tags.Groups ??= new();
-            tags.Groups.Add(rule.Group.Trim());
+            AddGroup(rule, tags);
             added.Add(rule.Group.Trim());
         }
         return added;
+    }
+
+    private static void AddGroup(GroupRule rule, FileTags tags)
+    {
+        (tags.Groups ??= new()).Add(rule.Group.Trim());
+        Record(tags, rule.Group.Trim(), rule.Id);
+    }
+
+    /// <summary>Notes that a rule added the group, or with no rule that nothing is known to have.</summary>
+    private static void Record(FileTags tags, string group, string? ruleId)
+    {
+        var records = tags.GroupsByRule ?? new();
+        foreach (var key in records.Keys.Where(k => SameGroup(k, group)).ToList()) records.Remove(key);
+        if (ruleId != null) records[group] = ruleId;
+        tags.GroupsByRule = records.Count > 0 ? records : null;
+    }
+
+    /// <summary>
+    /// Carries the record of what rules added over to a whole new set of tags, less the groups
+    /// that are gone from it: put back by hand later, such a group is the user's own.
+    /// </summary>
+    public static void KeepRecords(FileTags? stored, FileTags tags)
+    {
+        var kept = stored?.GroupsByRule?.Where(r => HasGroup(tags, r.Key)).ToDictionary(r => r.Key, r => r.Value);
+        tags.GroupsByRule = kept is { Count: > 0 } ? kept : null;
+    }
+
+    /// <summary>Groups the user has just given the photo themselves, whatever added them before.</summary>
+    public static void SetByHand(FileTags tags, IEnumerable<string> groups)
+    {
+        if (tags.GroupsByRule == null) return;
+        foreach (var group in groups) Record(tags, group, null);
+    }
+
+    private static bool SameGroup(string a, string b) => a.Trim().Equals(b.Trim(), StringComparison.OrdinalIgnoreCase);
+
+    /// <summary>An enabled rule that gives the photo this group, the one named first if it still does.</summary>
+    private static GroupRule? Giver(IReadOnlyList<GroupRule> rules, string group, FileTags tags, string? first = null)
+    {
+        GroupRule? other = null;
+        foreach (var rule in rules)
+        {
+            if (!rule.Enabled || !SameGroup(rule.Group, group) || !Matches(rule, tags)) continue;
+            if (first == null || rule.Id == first) return rule;
+            other ??= rule;
+        }
+        return other;
+    }
+
+    /// <summary>
+    /// Whether a rule can be re-applied. One switched off or half-written matches nothing, and
+    /// would take its group off every photo.
+    /// </summary>
+    public static bool CanReapply(GroupRule rule) =>
+        rule.Enabled && !string.IsNullOrWhiteSpace(rule.Group) && rule.People.Any(p => !string.IsNullOrWhiteSpace(p));
+
+    /// <summary>Whether re-applying <paramref name="rule"/>, one of <paramref name="rules"/>, takes a group off the photo.</summary>
+    public static bool Loses(IReadOnlyList<GroupRule> rules, GroupRule rule, FileTags tags) =>
+        tags.GroupsByRule != null && CanReapply(rule)
+        && tags.GroupsByRule.Any(r => r.Value == rule.Id && HasGroup(tags, r.Key) && Giver(rules, r.Key, tags) == null);
+
+    /// <summary>
+    /// Whether the photo has the rule's group though no enabled rule gives it, and re-applying
+    /// rules leaves it there unless told otherwise: nothing is recorded, so it may well have been set by hand, or the
+    /// rule that added it is gone or switched off.
+    /// </summary>
+    public static bool Unexplained(IReadOnlyList<GroupRule> rules, GroupRule rule, FileTags tags) =>
+        CanReapply(rule) && HasGroup(tags, rule.Group)
+        && tags.GroupsByRule?.Any(r => SameGroup(r.Key, rule.Group)
+            && rules.Any(other => other.Id == r.Value && CanReapply(other))) != true
+        && Giver(rules, rule.Group, tags) == null;
+
+    /// <summary>
+    /// Brings the photo in line with the rules named in <paramref name="ids"/> as they are now:
+    /// groups they added and no longer give come off, and missing ones are added. A group another
+    /// enabled rule gives stays, as that rule's. One not recorded as a rule's is not touched,
+    /// unless <paramref name="unexplained"/> asks for those too; see <see cref="Unexplained"/>.
+    /// Returns whether anything changed, a record alone included.
+    /// </summary>
+    public static bool Reapply(IReadOnlyList<GroupRule> rules, IReadOnlySet<string> ids, FileTags tags, bool unexplained,
+        out List<string> added, out List<string> removed)
+    {
+        added = new();
+        removed = new();
+        var changed = false;
+        var targets = rules.Where(r => ids.Contains(r.Id) && CanReapply(r)).ToList();
+
+        foreach (var (group, ruleId) in tags.GroupsByRule?.ToList() ?? new())
+        {
+            if (!targets.Any(r => r.Id == ruleId) || !HasGroup(tags, group)) continue;
+            var giver = Giver(rules, group, tags, ruleId);
+            if (giver?.Id == ruleId) continue;
+            changed = true;
+            Record(tags, group, giver?.Id);
+            if (giver != null) continue;
+            tags.Groups.RemoveAll(g => SameGroup(g, group));
+            removed.Add(group);
+        }
+
+        if (unexplained)
+            foreach (var rule in targets)
+            {
+                if (!Unexplained(rules, rule, tags)) continue;
+                Record(tags, rule.Group, null);
+                tags.Groups.RemoveAll(g => SameGroup(g, rule.Group));
+                removed.Add(rule.Group.Trim());
+                changed = true;
+            }
+
+        foreach (var rule in targets)
+        {
+            if (!Matches(rule, tags) || HasGroup(tags, rule.Group)) continue;
+            AddGroup(rule, tags);
+            added.Add(rule.Group.Trim());
+            changed = true;
+        }
+        return changed;
     }
 
     /// <summary>

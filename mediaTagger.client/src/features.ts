@@ -3,6 +3,8 @@ export const FEATURES = {
   recaps: 'recaps',
   unnamedFaces: 'unnamed-faces',
   groupRules: 'group-rules',
+  // Taking groups off. An older API counts nothing to lose and has no such route.
+  groupRulesReapply: 'group-rules-reapply',
   faceRejections: 'face-rejections',
   // An older API takes a scan with any kind and quietly looks for new photos only.
   faceRescan: 'face-rescan',
@@ -22,6 +24,8 @@ export const FEATURE_UNSUPPORTED = 'Ця версія API не підтриму�
 export const FEATURE_ROUTES: { feature: FeatureId; path: string }[] = [
   { feature: FEATURES.recaps, path: '/media/recaps' },
   { feature: FEATURES.unnamedFaces, path: '/faces/unnamed' },
+  // The first match counts, so the narrower path comes first.
+  { feature: FEATURES.groupRulesReapply, path: '/group-rules/reapply' },
   { feature: FEATURES.groupRules, path: '/group-rules' },
   { feature: FEATURES.faceRejections, path: '/faces/rejections' },
   { feature: FEATURES.faceRejections, path: '/faces/unreject' },
