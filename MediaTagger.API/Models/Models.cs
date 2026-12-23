@@ -96,7 +96,7 @@ public class FileTags
     /// <summary>
     /// Which of <see cref="Groups"/> a group rule added, and the id of that rule. A group not
     /// listed here was set by hand, or by a rule before this was kept, and re-applying rules
-    /// never takes it off. Like the favorite mark this is the server's own: a whole-tags write
+    /// takes it off only when told to. Like the favorite mark this is the server's own: a whole-tags write
     /// keeps what is stored, whatever the client sends. Left out of the file when empty.
     /// </summary>
     [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
@@ -264,7 +264,7 @@ public class GroupRuleCount
     public int Losing { get; set; }
     /// <summary>
     /// Photos with the rule's group that no enabled rule gives, nor is known to have added.
-    /// They keep it: it may well have been set by hand.
+    /// They keep it unless a re-apply is told to take it off: it may well have been set by hand.
     /// </summary>
     public int Unexplained { get; set; }
 }
@@ -281,6 +281,11 @@ public class ReapplyGroupRulesRequest : ApplyGroupRulesRequest
 {
     /// <summary>Only count what would change, to ask before doing it.</summary>
     public bool DryRun { get; set; }
+    /// <summary>
+    /// Also take the rules' groups off photos no rule gives them to and none is known to have
+    /// added them to, <see cref="GroupRuleCount.Unexplained"/>. Some may have been set by hand.
+    /// </summary>
+    public bool Unexplained { get; set; }
 }
 
 public class GroupRulesReapplyResult : TagsWriteResult

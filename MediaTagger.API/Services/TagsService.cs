@@ -239,7 +239,7 @@ public class TagsService
     /// <see cref="ApplyGroupRules"/>. <paramref name="rules"/> are all the rules there are.
     /// </summary>
     public GroupRulesReapplyResult ReapplyGroupRules(IEnumerable<string> filePaths, IReadOnlyList<GroupRule> rules,
-        IReadOnlySet<string> ids)
+        IReadOnlySet<string> ids, bool unexplained = false)
     {
         var result = new GroupRulesReapplyResult();
 
@@ -253,7 +253,7 @@ public class TagsService
                 foreach (var filePath in folder)
                 {
                     if (!tagsFile.Files.TryGetValue(Path.GetFileName(filePath), out var tags)) continue;
-                    if (!GroupRulesService.Reapply(rules, ids, tags, out var added, out var removed)) continue;
+                    if (!GroupRulesService.Reapply(rules, ids, tags, unexplained, out var added, out var removed)) continue;
                     if (added.Count > 0) result.RuleGroups[filePath] = added;
                     if (removed.Count > 0) result.RemovedGroups[filePath] = removed;
                     if (added.Count > 0 || removed.Count > 0) result.Updated++;

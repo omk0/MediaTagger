@@ -261,8 +261,8 @@ export interface GroupRule {
 }
 /**
  * Photos a rule describes, and how many of them do not have its group yet. losing are those
- * re-applying it would take a group off; unexplained have the group though no rule gives it,
- * and keep it. An API without groupRulesReapply sends neither.
+ * re-applying it would take a group off; unexplained have the group though no rule gives it
+ * or is known to have added it, and keep it unless told otherwise. An API without groupRulesReapply sends neither.
  */
 export interface GroupRuleCount {
   id: string; matches: number; missing: number; losing?: number; unexplained?: number
@@ -498,9 +498,10 @@ export const groupRulesApi = {
   // Saved, enabled rules over photos tagged already; no ids runs all of them.
   apply: (roots: string | string[], ruleIds?: string[]) =>
     api.post<TagsWriteResult>('/group-rules/apply', { rootPaths: asRoots(roots), ruleIds }),
-  // The same, and takes off the groups those rules added and no longer give.
-  reapply: (roots: string | string[], ruleIds: string[] | undefined, dryRun: boolean) =>
-    api.post<GroupRulesReapplyResult>('/group-rules/reapply', { rootPaths: asRoots(roots), ruleIds, dryRun })
+  // The same, and takes off the groups those rules added and no longer give; with
+  // unexplained, also those that may have been set by hand.
+  reapply: (roots: string | string[], ruleIds: string[] | undefined, options: { dryRun?: boolean; unexplained?: boolean }) =>
+    api.post<GroupRulesReapplyResult>('/group-rules/reapply', { rootPaths: asRoots(roots), ruleIds, ...options })
 }
 
 export const settingsApi = {

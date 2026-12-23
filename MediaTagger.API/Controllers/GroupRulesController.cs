@@ -73,7 +73,8 @@ public class GroupRulesController : ControllerBase
 
     /// <summary>
     /// Brings the photos under the roots in line with saved, enabled rules as they are now: adds
-    /// their groups, and takes off the ones they added and no longer give. A dry run only counts.
+    /// their groups, and takes off the ones they added and no longer give. Groups of unknown
+    /// origin come off only when asked for. A dry run only counts.
     /// </summary>
     [HttpPost("reapply")]
     public ActionResult<GroupRulesReapplyResult> Reapply([FromBody] ReapplyGroupRulesRequest request)
@@ -96,11 +97,11 @@ public class GroupRulesController : ControllerBase
                 Groups = new List<string>(file.Tags.Groups ?? new()),
                 GroupsByRule = file.Tags.GroupsByRule is { } records ? new(records) : null
             };
-            if (!GroupRulesService.Reapply(rules, ids, tags, out var added, out var removed)) continue;
+            if (!GroupRulesService.Reapply(rules, ids, tags, request.Unexplained, out var added, out var removed)) continue;
             candidates.Add(file.FilePath);
             if (added.Count > 0) counted.Gaining++;
             if (removed.Count > 0) counted.Losing++;
         }
-        return Ok(request.DryRun ? counted : _tags.ReapplyGroupRules(candidates, rules, ids));
+        return Ok(request.DryRun ? counted : _tags.ReapplyGroupRules(candidates, rules, ids, request.Unexplained));
     }
 }

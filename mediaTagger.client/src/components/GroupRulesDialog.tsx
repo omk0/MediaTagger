@@ -129,21 +129,22 @@ function RuleCard({ rule, count, allTags, busy, reapplies, onChange, onDelete, o
           )}
           {unexplained > 0 && (
             <Tooltip title={'Компанію на них поставлено вручну, іншим правилом, якого вже немає, або ще до того, '
-              + 'як застосунок почав запам\'ятовувати, що додали правила. Зняти її можна лише вручну.'}>
+              + 'як застосунок почав запам\'ятовувати, що додали правила. Зняти її можна через «Перезастосувати…», '
+              + 'окремою галочкою.'}>
               <Typography variant="caption" component="div" color="text.secondary">
-                Ще {n(unexplained)} фото в компанії не за правилом — їх правило не змінює
+                Ще {n(unexplained)} фото в компанії не за правилом — їх не змінюємо без дозволу
               </Typography>
             </Tooltip>
           )}
         </Box>
         {/* With nothing to add, re-applying is the one thing left to do. */}
-        {(losing === 0 || !!count?.missing) && (
+        {(losing + unexplained === 0 || !!count?.missing) && (
           <Button size="small" onClick={onApply} disabled={busy || !ready || !count?.missing}>
             {count?.missing ? `Додати на ${n(count.missing)} фото` : 'Застосувати'}
           </Button>
         )}
-        {losing > 0 && (
-          <Button size="small" color="warning" onClick={onReapply} disabled={busy}>Перезастосувати…</Button>
+        {losing + unexplained > 0 && (
+          <Button size="small" color={losing ? 'warning' : 'inherit'} onClick={onReapply} disabled={busy}>Перезастосувати…</Button>
         )}
       </Box>
     </Paper>
@@ -181,7 +182,10 @@ export function GroupRulesDialog({ open, roots, allTags, onApplied, onClose }: P
   const [saveState, setSaveState] = useState<SaveState>('idle')
   const [applying, setApplying] = useState<string | null>(null)
   // A re-apply that would take groups off, counted and waiting for a yes. No rule means all.
-  const [asking, setAsking] = useState<{ rule?: GroupRule; gaining: number; losing: number } | null>(null)
+  const [asking, setAsking] = useState<
+    { rule?: GroupRule; gaining: number; losing: number; unexplained: number } | null>(null)
+  // The answer covers groups that may have been set by hand. Asked for one rule at a time.
+  const [withUnexplained, setWithUnexplained] = useState(false)
   // Apart from the numbers, which stay on screen while the question fades out.
   const [confirming, setConfirming] = useState(false)
   // What the last apply did, or that it failed.
@@ -293,15 +297,21 @@ export function GroupRulesDialog({ open, roots, allTags, onApplied, onClose }: P
     try {
       if (!(await save())) return
       if (!confirmed) {
-        const { gaining, losing } = (await tagWrites.inOrder(() => groupRulesApi.reapply(roots, ids, true))).data
-        if (gaining || losing) {
-          setAsking({ rule, gaining, losing })
+        // The counts on the card may be older than the rule as saved just now.
+        const [{ gaining, losing }, unexplained] = await tagWrites.inOrder(async () => [
+          (await groupRulesApi.reapply(roots, ids, { dryRun: true })).data,
+          rule ? (await groupRulesApi.preview(roots, latest.current ?? [])).data
+            .find(c => c.id === rule.id)?.unexplained ?? 0 : 0
+        ] as const)
+        if (gaining || losing || unexplained) {
+          setAsking({ rule, gaining, losing, unexplained })
+          setWithUnexplained(false)
           setConfirming(true)
         } else setNote({ text: 'Усі фото вже відповідають правилам' })
         return
       }
       const change = await runRules(async () => {
-        const { ruleGroups, removedGroups } = (await groupRulesApi.reapply(roots, ids, false)).data
+        const { ruleGroups, removedGroups } = (await groupRulesApi.reapply(roots, ids, { unexplained: withUnexplained })).data
         return { added: ruleGroups, removed: removedGroups }
       })
       setNote({
@@ -337,7 +347,7 @@ export function GroupRulesDialog({ open, roots, allTags, onApplied, onClose }: P
           для кількох фото одразу або підтвердженням облич. Самі правила лише додають компанії і не знімають їх.
           Фото, позначені раніше, отримають компанію кнопкою «Додати».
           {reapplies && ' Якщо ви змінили правило, «Перезастосувати» ще й зніме компанію, яку воно додало раніше, '
-            + 'з фото, що більше не підходять. Поставлене вручну лишається.'}
+            + 'з фото, що більше не підходять. Поставлене вручну лишається, якщо не дозволити інше.'}
         </Typography>
 
         {offered === false || unsupported ? (
@@ -398,13 +408,33 @@ export function GroupRulesDialog({ open, roots, allTags, onApplied, onClose }: P
         <Typography variant="body2">Отримають компанію: {n(asking?.gaining ?? 0)} фото</Typography>
         <Typography variant="body2" color="warning.main">Втратять додану раніше: {n(asking?.losing ?? 0)} фото</Typography>
         <Typography variant="body2" color="text.secondary" sx={{ mt: 1.5 }}>
-          Знімається лише те, що додали самі правила. Компанії, поставлені вручну, і ті, що їх дає інше
-          увімкнене правило, лишаються.
+          {withUnexplained
+            ? 'Там, де компанію дає інше увімкнене правило, вона лишається.'
+            : 'Знімається лише те, що додали самі правила. Компанії, поставлені вручну, і ті, що їх дає інше '
+              + 'увімкнене правило, лишаються.'}
         </Typography>
+        {!!asking?.unexplained && (
+          <>
+            <FormControlLabel sx={{ mt: 1.5, alignItems: 'flex-start' }}
+              control={<Checkbox size="small" color="warning" sx={{ mt: -0.75 }} checked={withUnexplained}
+                onChange={e => setWithUnexplained(e.target.checked)} />}
+              label={
+                <Typography variant="body2">
+                  Зняти також з {n(asking.unexplained)} фото, які не підходять, але хто додав компанію — невідомо
+                </Typography>
+              } />
+            {withUnexplained && (
+              <Typography variant="body2" color="warning.main">
+                Серед них можуть бути фото, де ви поставили компанію самі. Повернути її можна буде лише вручну.
+              </Typography>
+            )}
+          </>
+        )}
       </DialogContent>
       <DialogActions>
         <Button onClick={() => setConfirming(false)}>Скасувати</Button>
-        <Button color="warning" variant="contained" onClick={() => asking && reapply(asking.rule, true)}>
+        <Button color="warning" variant="contained"
+          disabled={!asking?.gaining && !asking?.losing && !withUnexplained} onClick={() => asking && reapply(asking.rule, true)}>
           Перезастосувати
         </Button>
       </DialogActions>

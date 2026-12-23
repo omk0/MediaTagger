@@ -189,13 +189,15 @@ public class GroupRulesTests
     }
 
     /// <summary>Re-applies as after a restart: the rules and the tags are read from disk again.</summary>
-    private static GroupRulesReapplyResult Reapply(string root, params string[] ids)
+    private static GroupRulesReapplyResult Reapply(string root, params string[] ids) => Reapply(root, false, ids);
+
+    private static GroupRulesReapplyResult Reapply(string root, bool unexplained, params string[] ids)
     {
         var rules = Open(root);
         return new TagsService(rules).ReapplyGroupRules(
             new TagsService().ReadTagsFile(root).Files.Keys
                 .Select(name => Path.Combine(root, name)).ToList(),
-            rules.Get(), (ids.Length > 0 ? ids : rules.Get().Select(r => r.Id)).ToHashSet());
+            rules.Get(), (ids.Length > 0 ? ids : rules.Get().Select(r => r.Id)).ToHashSet(), unexplained);
     }
 
     [Fact]
@@ -309,6 +311,52 @@ public class GroupRulesTests
             off.Enabled = false;
             rules.Save(new[] { narrowed, off });
             Assert.Equal(new[] { yana }, Reapply(root).RemovedGroups.Keys);
+        }
+        finally { Directory.Delete(root, recursive: true); }
+    }
+
+    [Fact]
+    public void Groups_of_unknown_origin_come_off_only_when_asked_and_only_where_no_rule_gives_them()
+    {
+        var root = TempFolder();
+        try
+        {
+            var (rules, tags, yana, oleg) = Tagged(root);
+            string Photo(string name, FileTags with)
+            {
+                var path = Path.Combine(root, name);
+                tags.UpdateFileTags(path, with);
+                return path;
+            }
+            var byHand = Photo("hand.jpg", new FileTags { People = new() { "Іван" }, Groups = new() { "друзі", "Робота" } });
+            var matching = Photo("matching.jpg", new FileTags { Groups = new() { "Друзі" } });
+            tags.UpdateFileTags(matching, new FileTags { People = new() { "Яна" }, Groups = new() { "Друзі" } });
+            var elsewhere = Photo("elsewhere.jpg", new FileTags { People = new() { "Петро" }, Groups = new() { "Друзі" } });
+            rules.Save(new[]
+            {
+                new GroupRule { Id = "r", Group = "Друзі", People = new() { "Яна" } },
+                new GroupRule { Id = "o", Group = "Друзі", People = new() { "Петро" } },
+                new GroupRule { Id = "w", Group = "Робота", People = new() { "Марія" } }
+            });
+
+            Assert.Equal(new[] { oleg }, Reapply(root, "r").RemovedGroups.Keys);
+            var result = Reapply(root, true, "r");
+
+            // Only the group of the rule asked about, whatever its case, and not where a rule gives it.
+            Assert.Equal(new[] { byHand }, result.RemovedGroups.Keys);
+            Assert.Equal(new[] { "Робота" }, tags.GetFileTags(byHand).Groups);
+            foreach (var kept in new[] { yana, matching, elsewhere })
+                Assert.Equal(new[] { "Друзі" }, tags.GetFileTags(kept).Groups);
+
+            // What a deleted rule had added is of unknown origin too; its record goes with it.
+            rules.Save(new[] { new GroupRule { Id = "new", Group = "Друзі", People = new() { "Іра" } } });
+            Assert.Equal(0, Reapply(root).Losing);
+            Assert.Equal(3, Reapply(root, true).Losing);
+            Assert.Null(tags.GetFileTags(yana).GroupsByRule);
+
+            // Switched off, a rule takes nothing off even so.
+            rules.Save(new[] { new GroupRule { Id = "w", Group = "Робота", People = new() { "Марія" }, Enabled = false } });
+            Assert.Equal(0, Reapply(root, true).Updated);
         }
         finally { Directory.Delete(root, recursive: true); }
     }

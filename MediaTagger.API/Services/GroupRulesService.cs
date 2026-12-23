@@ -232,7 +232,7 @@ public class GroupRulesService
 
     /// <summary>
     /// Whether the photo has the rule's group though no enabled rule gives it, and re-applying
-    /// rules leaves it there: nothing is recorded, so it may well have been set by hand, or the
+    /// rules leaves it there unless told otherwise: nothing is recorded, so it may well have been set by hand, or the
     /// rule that added it is gone or switched off.
     /// </summary>
     public static bool Unexplained(IReadOnlyList<GroupRule> rules, GroupRule rule, FileTags tags) =>
@@ -244,10 +244,11 @@ public class GroupRulesService
     /// <summary>
     /// Brings the photo in line with the rules named in <paramref name="ids"/> as they are now:
     /// groups they added and no longer give come off, and missing ones are added. A group another
-    /// enabled rule gives stays, as that rule's; one not recorded as a rule's is never touched.
+    /// enabled rule gives stays, as that rule's. One not recorded as a rule's is not touched,
+    /// unless <paramref name="unexplained"/> asks for those too; see <see cref="Unexplained"/>.
     /// Returns whether anything changed, a record alone included.
     /// </summary>
-    public static bool Reapply(IReadOnlyList<GroupRule> rules, IReadOnlySet<string> ids, FileTags tags,
+    public static bool Reapply(IReadOnlyList<GroupRule> rules, IReadOnlySet<string> ids, FileTags tags, bool unexplained,
         out List<string> added, out List<string> removed)
     {
         added = new();
@@ -266,6 +267,16 @@ public class GroupRulesService
             tags.Groups.RemoveAll(g => SameGroup(g, group));
             removed.Add(group);
         }
+
+        if (unexplained)
+            foreach (var rule in targets)
+            {
+                if (!Unexplained(rules, rule, tags)) continue;
+                Record(tags, rule.Group, null);
+                tags.Groups.RemoveAll(g => SameGroup(g, rule.Group));
+                removed.Add(rule.Group.Trim());
+                changed = true;
+            }
 
         foreach (var rule in targets)
         {
