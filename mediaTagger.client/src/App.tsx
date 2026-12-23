@@ -41,6 +41,7 @@ import {
 import { remoteHides } from './remoteUi'
 import { useFeature } from './useFeature'
 import { describeApiError } from './utils/apiErrors'
+import { GroupChange, regroup } from './utils/tagWrites'
 import { sortFiles, groupFiles, SortField, SortDir, GroupField } from './utils/mediaOrder'
 import { useElectron } from './hooks/useElectron'
 import { notePersonRenamed, noteTagsUsed } from './hooks/useTagOrder'
@@ -603,9 +604,12 @@ export default function App() {
     markTagsChanged()
   }, [rememberTags, markTagsChanged])
 
-  // Rules run over the library touch only groups.
-  const handleRuleGroups = useCallback((ruleGroups: Record<string, string[]>) => {
-    handleTagsSaved({ filePaths: [], people: [], groups: [], albums: [] }, ruleGroups)
+  // Rules run over the library touch only groups. An open tags panel hears of it from tagWrites.
+  const handleRuleGroups = useCallback((change: GroupChange) => {
+    setFiles(prev => prev.map(f => (change.removed[f.filePath]
+      ? { ...f, tags: { ...f.tags, groups: regroup(f.tags.groups, f.filePath, change) } }
+      : f)))
+    handleTagsSaved({ filePaths: [], people: [], groups: [], albums: [] }, change.added)
   }, [handleTagsSaved])
 
   // A tag chip saved itself. Patch what is already loaded rather than reloading the

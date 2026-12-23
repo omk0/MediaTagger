@@ -82,3 +82,23 @@ test('a bulk add waits for the single write before it', async () => {
   assert.equal(calls.length, 1)
   assert.deepEqual([...order].sort(), ['bulk', 'single'])
 })
+
+test('groups the server took off do not come back with a write that was waiting', async () => {
+  const { calls, writes } = server()
+  const heard: unknown[] = []
+  const stop = writes.onRegrouped(change => heard.push(change))
+  const change = { added: { a: ['Колеги'] }, removed: { a: ['друзі'], c: ['Друзі'] } }
+  const rules = writes.inOrder(async () => { await settle(); writes.regrouped(change) })
+  const queued = writes.send(writes.promise('a', tags(['Олег'], ['Друзі', 'Робота'])))
+  const other = writes.promise('b', tags(['Яна'], ['Друзі']))
+  await rules
+  await settle()
+  assert.deepEqual(calls[0].tags.groups, ['Робота', 'Колеги'])
+  assert.deepEqual(other.tags.groups, ['Друзі'])
+  assert.deepEqual(heard, [change])
+  calls[0].answer()
+  await queued
+  stop()
+  writes.regrouped(change)
+  assert.equal(heard.length, 1)
+})

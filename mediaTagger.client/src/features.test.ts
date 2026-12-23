@@ -20,6 +20,8 @@ test('each negotiated feature has the route a 404 would hide', () => {
   assert.equal(featureForUrl('/api/media/recaps?rootPath=a'), FEATURES.recaps)
   assert.equal(featureForUrl('/api/faces/unnamed/skip'), FEATURES.unnamedFaces)
   assert.equal(featureForUrl('/api/group-rules/preview'), FEATURES.groupRules)
+  assert.equal(featureForUrl('/api/group-rules/reapply'), FEATURES.groupRulesReapply)
+  assert.equal(featureForUrl('/api/group-rules/apply'), FEATURES.groupRules)
   assert.equal(featureForUrl('/api/faces/rejections?rootPath=a'), FEATURES.faceRejections)
   assert.equal(featureForUrl('/api/faces/unreject'), FEATURES.faceRejections)
   assert.equal(featureForUrl('/api/faces/plan?rootPath=a'), FEATURES.faceRescan)

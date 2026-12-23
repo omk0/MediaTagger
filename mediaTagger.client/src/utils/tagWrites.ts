@@ -6,6 +6,16 @@ export function mergeNames(existing: string[], added: string[]): string[] {
   return [...existing, ...added.filter(p => !known.has(p.toLowerCase()))]
 }
 
+/** What rules run over the library did to the groups: by file, those added and those taken off. */
+export interface GroupChange { added: Record<string, string[]>; removed: Record<string, string[]> }
+
+/** A file's groups after such a change; the same array when it was not touched. */
+export function regroup(groups: string[], path: string, { added, removed }: GroupChange): string[] {
+  const gone = new Set((removed[path] ?? []).map(g => g.toLowerCase()))
+  const left = gone.size ? groups.filter(g => !gone.has(g.toLowerCase())) : groups
+  return added[path]?.length ? mergeNames(left, added[path]) : left
+}
+
 /** A write of a file's tags that has been promised, whether or not it is on its way yet. */
 export interface TagWrite { path: string; tags: FileTags }
 
@@ -20,6 +30,7 @@ export class TagWrites {
   // By file, the newest write until it is settled.
   private readonly newest = new Map<string, TagWrite>()
   private tail: Promise<unknown> | null = null
+  private readonly regroupListeners = new Set<(change: GroupChange) => void>()
 
   /** put writes the tags and resolves to the groups the group rules added on top. */
   constructor(put: (path: string, tags: FileTags) => Promise<string[]>) {
@@ -60,6 +71,23 @@ export class TagWrites {
         if (this.newest.get(write.path) === write) this.newest.delete(write.path)
       }
     })
+  }
+
+  /**
+   * The server changed the groups of files by itself. Writes still waiting were built on the
+   * old groups and would put them back, and so would a panel that is open on such a file.
+   * Called from within the job that did it, before the next write goes out.
+   */
+  regrouped(change: GroupChange) {
+    for (const next of this.unsent)
+      next.tags = { ...next.tags, groups: regroup(next.tags.groups, next.path, change) }
+    this.regroupListeners.forEach(listener => listener(change))
+  }
+
+  /** Tells whoever holds a copy of a file's tags about that; returns how to stop. */
+  onRegrouped(listener: (change: GroupChange) => void): () => void {
+    this.regroupListeners.add(listener)
+    return () => { this.regroupListeners.delete(listener) }
   }
 
   /** Runs any other tag write in the same line. With nothing ahead of it, it starts right away. */

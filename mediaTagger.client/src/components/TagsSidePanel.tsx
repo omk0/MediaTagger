@@ -29,7 +29,8 @@ import { fallbackDate } from '../utils/mediaOrder'
 import { usePhoneLayout } from '../hooks/usePhoneLayout'
 import { noteTagsUsed } from '../hooks/useTagOrder'
 import { addedTags } from '../utils/tagOrder'
-import { TagWrite, TagWrites, mergeNames } from '../utils/tagWrites'
+import { TagWrite, mergeNames, regroup } from '../utils/tagWrites'
+import { tagWrites } from '../utils/tagWriteQueue'
 
 // Long enough that adding three tags in a row is one write, short enough that
 // closing the panel straight after a click still lands.
@@ -40,10 +41,6 @@ const TEXT_AUTOSAVE_DELAY_MS = 1500
 const BULK_PREVIEW_COUNT = 5
 
 const PANEL_WIDTH = 340
-
-// One line for every panel: the one in the viewer can take over a file the gallery's still owes a write.
-const tagWrites = new TagWrites(async (path, tags) =>
-  (await mediaApi.updateTags(path, tags)).data?.ruleGroups?.[path] ?? [])
 
 interface Props {
   /** One file opens the full editor; several switch to adding tags in bulk. */
@@ -259,6 +256,15 @@ export function TagsSidePanel({
     }
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [file?.filePath])
+
+  // Rules run over the library may change the groups of the photo shown here. The next edit
+  // saves all the tags, so it has to start from the new groups.
+  useEffect(() => tagWrites.onRegrouped(change => {
+    const path = shownPath.current
+    if (!path || !(change.added[path] || change.removed[path])) return
+    editTags({ ...latestTags.current, groups: regroup(latestTags.current.groups, path, change) })
+    setRuleAdded([])
+  }), [editTags])
 
   // A different selection starts from empty fields, and drops any stale result note.
   useEffect(() => {

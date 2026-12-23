@@ -12,6 +12,7 @@ public class ApiFeaturesTests
         Assert.Contains(ApiFeatures.Recaps, ApiFeatures.All);
         Assert.Contains(ApiFeatures.UnnamedFaces, ApiFeatures.All);
         Assert.Contains(ApiFeatures.GroupRules, ApiFeatures.All);
+        Assert.Contains(ApiFeatures.GroupRulesReapply, ApiFeatures.All);
         Assert.Contains(ApiFeatures.FaceRejections, ApiFeatures.All);
         Assert.Contains(ApiFeatures.FaceRescan, ApiFeatures.All);
         Assert.Contains(ApiFeatures.Favorites, ApiFeatures.All);
