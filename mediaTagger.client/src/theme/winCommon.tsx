@@ -2,7 +2,7 @@ import { SvgIcon, ThemeOptions } from '@mui/material'
 
 /*
  * What the looks of Windows share: where things are. The colours and the edges of each are in
- * winClassic.ts (98, XP and 7) and winModern.ts (8, 10 and 11). What Microsoft's guidelines ask
+ * winClassic.ts (98, XP and Vista) and winModern.ts (8, 10 and 11). What Microsoft's guidelines ask
  * in every one of them:
  *
  * - a field has its name over it, at the same left edge;

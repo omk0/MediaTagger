@@ -1,5 +1,5 @@
 export type AppleLook = 'ios6' | 'ios7' | 'ios26'
-export type WindowsLook = 'win98' | 'winxp' | 'win7' | 'win8' | 'win10' | 'win11'
+export type WindowsLook = 'win98' | 'winxp' | 'winvista' | 'win8' | 'win10' | 'win11'
 
 /** How the whole app is drawn: its own dark look, or the way iOS or Windows did it in one of its ages. */
 export type Look = 'standard' | AppleLook | WindowsLook
@@ -9,7 +9,7 @@ export const isWindows = (look: Look): look is WindowsLook => look.startsWith('w
 
 /**
  * Whether the views are listed in the sidebar in this look of Windows: the task pane of XP, the
- * navigation pane of 7 and the one of 10 and 11. Windows 98 has them on its toolbar and
+ * navigation pane of Vista and the one of 10 and 11. Windows 98 has them on its toolbar and
  * Windows 8 as headings in a row, both along the top.
  */
 export const hasViewList = (look: Look) => isWindows(look) && look !== 'win98' && look !== 'win8'
@@ -18,7 +18,7 @@ export const hasViewList = (look: Look) => isWindows(look) && look !== 'win98' &
 export const hasOutlineIcons = (look: Look) => look === 'win10' || look === 'win11'
 
 /** Until Windows 8 every window had its name in a bar of its own colour. */
-export const hasCaption = (look: Look) => look === 'win98' || look === 'winxp' || look === 'win7'
+export const hasCaption = (look: Look) => look === 'win98' || look === 'winxp' || look === 'winvista'
 
 /** Laid out for a touch screen or for a computer; `auto` goes by the screen and the pointer. */
 export type Layout = 'auto' | 'mobile' | 'desktop'
@@ -40,7 +40,7 @@ export const LOOKS: { value: Look; label: string; hint: string; family?: 'Apple'
   { value: 'ios26', family: 'Apple', label: 'iOS 26+', hint: 'Рідке скло: панелі плавають над фото. На комп\'ютері — як macOS 26.' },
   { value: 'win98', family: 'Windows', label: 'Windows 98', hint: 'Сірі опуклі кнопки, вкладки на панелі інструментів.' },
   { value: 'winxp', family: 'Windows', label: 'Windows XP', hint: 'Синя тема Luna, вкладки в області завдань.' },
-  { value: 'win7', family: 'Windows', label: 'Windows 7', hint: 'Скляна рамка Aero, блискучі кнопки.' },
+  { value: 'winvista', family: 'Windows', label: 'Windows Vista', hint: 'Скло Aero, бірюзова панель команд.' },
   { value: 'win8', family: 'Windows', label: 'Windows 8', hint: 'Великі тонкі заголовки, пласкі прямокутники, багато простору.' },
   { value: 'win10', family: 'Windows', label: 'Windows 10', hint: 'Прямі кути, вкладки в області навігації, синій акцент.' },
   { value: 'win11', family: 'Windows', label: 'Windows 11', hint: 'Заокруглені картки на м\'якому тлі Mica.' }
@@ -58,10 +58,12 @@ export const DEFAULT_LOOK: LookChoice = { look: 'standard', dark: false, system:
 export function parseLook(raw: string | null): LookChoice {
   if (!raw) return DEFAULT_LOOK
   try {
-    const stored = JSON.parse(raw) as Partial<LookChoice> | null
-    if (!stored || !LOOKS.some(l => l.value === stored.look)) return DEFAULT_LOOK
+    const stored = JSON.parse(raw) as Partial<Record<keyof LookChoice, unknown>> | null
+    // Vista took the place of Windows 7, so who had chosen that gets the one closest to it.
+    const look = stored?.look === 'win7' ? 'winvista' : stored?.look
+    if (!stored || !LOOKS.some(l => l.value === look)) return DEFAULT_LOOK
     return {
-      look: stored.look as Look,
+      look: look as Look,
       dark: stored.dark === true,
       system: stored.system !== false,
       layout: LAYOUTS.find(l => l.value === stored.layout)?.value ?? 'auto'
@@ -93,7 +95,7 @@ export function viewportFor(layout: Layout, screenWidth: number): string {
 const WINDOWS_BAR: Record<WindowsLook, [string, string]> = {
   win98: ['#000080', '#10204f'],
   winxp: ['#0058e6', '#2b2b2b'],
-  win7: ['#b9d1ea', '#26303a'],
+  winvista: ['#7db4e6', '#1b2128'],
   win8: ['#ffffff', '#1d1d1d'],
   win10: ['#ffffff', '#000000'],
   win11: ['#f3f3f3', '#202020']
@@ -135,7 +137,7 @@ export const GALLERY_SPACING: Record<Look, GallerySpacing> = {
   ios26: { gap: 2, padding: 0, header: 40, end: 150 },
   win98: { gap: 10, padding: 10, header: 32, end: 0 },
   winxp: { gap: 12, padding: 14, header: 38, end: 0 },
-  win7: { gap: 10, padding: 14, header: 38, end: 0 },
+  winvista: { gap: 12, padding: 14, header: 38, end: 0 },
   // The grid of Windows 8: units of 20 px, hard-edged items 10 apart, groups well apart.
   win8: { gap: 10, padding: 20, header: 60, end: 20 },
   win10: { gap: 4, padding: 24, header: 48, end: 0 },

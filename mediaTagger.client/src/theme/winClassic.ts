@@ -3,7 +3,7 @@ import { down } from './shared'
 import { Css, Marks, WindowsSpec, arrow, common, folderPictures, magnifierLast, svgUrl, tileFrame, tileHover, viewer } from './winCommon'
 
 /*
- * Windows 98, XP and 7. Each has its name in a bar over the window; the page starts below it.
+ * Windows 98, XP and Vista. Each has its name in a bar over the window; the page starts below it.
  * None had a dark theme, so theirs here keep the edges and change the colours.
  */
 
@@ -315,32 +315,35 @@ export function winXp(dark: boolean): ThemeOptions[] {
 }
 
 /**
- * Windows 7: a frame of glass with the address and the search field on it, a command bar below,
- * and the navigation pane at the side. Sizes and gaps are those of "Layout" in its guide.
+ * Windows Vista, by its Explorer and its Photo Gallery: a frame of blue glass with the address and
+ * the search field on it, a glossy teal command bar with white names, links in the navigation pane.
  */
-export function win7(dark: boolean): ThemeOptions[] {
+export function winVista(dark: boolean): ThemeOptions[] {
   const CAPTION = 28
   const ADDRESS = 38
   const c = dark ? {
-    face: '#2d3136', field: '#1d2024', content: '#181b1f', ink: '#e9edf2', soft: '#a7b0bb', off: '#737c86', line: '#444b54', fieldLine: '#59626d',
-    title: '#8fbdf5', accent: '#7ab8f5', accentInk: '#06203c', link: '#7ab8f5', glassGround: '#26303a',
+    face: '#2d3136', field: '#1d2024', content: '#15191d', ink: '#e9edf2', soft: '#a7b0bb', off: '#737c86', line: '#444b54', fieldLine: '#59626d',
+    title: '#8fbdf5', accent: '#7ab8f5', accentInk: '#06203c', link: '#7ab8f5', glassGround: '#171c22',
     button: down('#4a5058 45%', '#3e444b 45%', '#33383e'), buttonHot: down('#4d6a82 45%', '#355a78 45%', '#3b6c90'), buttonDown: down('#27475e', '#2b5877 50%', '#1f4a68 50%', '#2a6288'), buttonLine: '#15181b', buttonHotLine: '#6fb2dd', inner: 'inset 0 0 0 1px rgba(255,255,255,.12)',
-    bar: down('#39414b', '#2e353e 50%', '#29303a 50%', '#2c343d'), barInk: '#dbe6f2', barLine: '#14181d', pane: '#1f2328', chosen: down('#2f4f73', '#274467'), chosenLine: '#5b8cc0', hot: down('#2a3440', '#263340'), hotLine: '#466483', foot: '#262a2f', menu: '#2b2f34', ground: '#1c2128', scroll: '#4a5159', track: '#23272b', red: '#ff8a80'
+    bar: ['#02283f', '#0b3c46'], barLine: '#0a0d10', pane: '#1b2025', chosen: down('#24495a', '#1b5068'), chosenLine: '#4aa3c7', hot: down('#232e36', '#22343e'), hotLine: '#33596a', foot: '#262a2f', menu: '#2b2f34', ground: '#1c2128', scroll: '#4a5159', track: '#23272b', red: '#ff8a80'
   } : {
     face: '#f0f0f0', field: '#fff', content: '#fff', ink: '#000', soft: '#5a6370', off: '#838383', line: '#d5dfe5', fieldLine: '#abadb3',
-    title: '#003399', accent: '#0066cc', accentInk: '#fff', link: '#0066cc', glassGround: '#b9d1ea',
+    title: '#003399', accent: '#0066cc', accentInk: '#fff', link: '#0066cc', glassGround: '#5fa9ee',
     button: down('#f2f2f2 45%', '#ebebeb 45%', '#cfcfcf'), buttonHot: down('#eaf6fd 45%', '#bee6fd 45%', '#a7d9f5'), buttonDown: down('#e5f4fc', '#c4e5f6 50%', '#98d1ef 50%', '#68b3db'), buttonLine: '#707070', buttonHotLine: '#3c7fb1', inner: 'inset 0 0 0 1px rgba(255,255,255,.8)',
-    bar: down('#fbfdff', '#edf4fb 50%', '#e0ebf8 50%', '#dce9f7'), barInk: '#1e395b', barLine: '#a0afc3', pane: '#fcfdfe', chosen: down('#dcebfc', '#c1dbfc'), chosenLine: '#7da2ce', hot: down('#fafbfd', '#ebf3fd'), hotLine: '#b8d6fb', foot: '#f0f0f0', menu: '#f0f0f0', ground: '#eef3fa', scroll: '#d6d6d6', track: '#f0f0f0', red: '#b00000'
+    bar: ['#064974', '#196976'], barLine: '#6b99a3', pane: '#fcfcfc', chosen: down('#f2f9fd', '#c4e8fa'), chosenLine: '#99defd', hot: down('#f8fcfe', '#e3f4fd'), hotLine: '#c3e7f7', foot: '#f0f0f0', menu: '#f0f0f0', ground: '#eef3fa', scroll: '#d6d6d6', track: '#f0f0f0', red: '#b00000'
   }
-  // One sheet of glass from the title to the address bar, with light falling across it.
-  const shine = (light: number) => `linear-gradient(105deg, transparent 6%, rgba(255,255,255,${light}) 12% 17%, transparent 25% 42%, rgba(255,255,255,${light * 0.7}) 48% 50%, transparent 60%)`
-  const GLASS = { background: `${shine(dark ? 0.07 : 0.4)}, linear-gradient(${dark ? 'rgba(255,255,255,.16), rgba(255,255,255,.02) 45%, rgba(255,255,255,.08)' : 'rgba(255,255,255,.6), rgba(255,255,255,.1) 45%, rgba(255,255,255,.3)'}), ${c.glassGround}` }
+  // One sheet of glass from the title to the address bar. What shines through it are wide slanting bands.
+  const bands = (light: number, shade: number) => `linear-gradient(112deg, rgba(255,255,255,${light}) 9%, transparent 16% 21%, rgba(0,50,130,${shade}) 25% 33%, rgba(255,255,255,${light * 0.8}) 37% 43%, transparent 49%, rgba(0,50,130,${shade * 0.7}) 60% 66%, rgba(255,255,255,${light}) 71% 77%, transparent 86%)`
+  const GLASS = { background: `${dark ? bands(0.09, 0.14) : bands(0.4, 0.42)}, linear-gradient(${dark ? 'rgba(255,255,255,.2), rgba(255,255,255,.03) 14px, transparent' : 'rgba(255,255,255,.5), rgba(255,255,255,.12) 14px, rgba(255,255,255,.12)'}), ${c.glassGround}` }
   const glassAt = (top: number) => ({ ...GLASS, backgroundSize: `100% ${CAPTION + ADDRESS}px`, backgroundPosition: `0 ${-top}px` })
+  // Light falls on the upper half of a command bar and comes back along its lower edge, however high it is.
+  const gloss = (top: number, bottom: number) => `linear-gradient(rgba(255,255,255,${top}), rgba(255,255,255,${top * 0.45}) 15px, transparent 16px), linear-gradient(to top, rgba(255,255,255,${bottom}), transparent 14px)`
+  const BAR = { background: `${gloss(dark ? 0.26 : 0.46, dark ? 0.1 : 0.2)}, linear-gradient(to right, ${c.bar[0]}, ${c.bar[1]})`, color: '#fff' }
   const focus = { outline: `1px dotted ${c.ink}`, outlineOffset: -4 }
   const chosen = { color: c.ink, background: c.chosen, boxShadow: `inset 0 0 0 1px ${c.chosenLine}, inset 0 0 0 2px rgba(255,255,255,${dark ? 0.08 : 0.5})`, borderRadius: 3 }
   const hot = { color: c.ink, background: c.hot, boxShadow: `inset 0 0 0 1px ${c.hotLine}, inset 0 0 0 2px rgba(255,255,255,${dark ? 0.05 : 0.6})`, borderRadius: 3 }
 
-  const id = dark ? 'w7d' : 'w7'
+  const id = dark ? 'wvd' : 'wv'
   const shade = `<linearGradient id='${id}' x1='0' y1='0' x2='1' y2='1'><stop offset='0' stop-color='${dark ? '#15181b' : '#cbcfd5'}'/><stop offset='1' stop-color='${dark ? '#43494f' : '#f6f6f6'}'/></linearGradient>`
   const [outer, inner, mark] = dark ? ['#8a949f', '#2c3136', '#a9cdf7'] : ['#8e8f8f', '#f4f4f4', '#31347c']
   const box = (inside: string) => `${shade}<rect x='.5' y='.5' width='12' height='12' fill='${inner}' stroke='${outer}'/><rect x='2.5' y='2.5' width='8' height='8' fill='url(#${id})' stroke='${dark ? '#59626d' : '#aeb3b9'}'/>${inside}`
@@ -357,11 +360,16 @@ export function win7(dark: boolean): ThemeOptions[] {
   // The edges of a field: the upper one is the darkest.
   const edges = dark ? { rest: '#59626d', hot: '#7fa9c9', typed: '#7fc1ee' }
     : { rest: '#abadb3 #dbdfe6 #e3e9ef #e2e3ea', hot: '#5794bf #b7d5ea #c7e2f1 #c5daed', typed: '#3d7bad #a4c9e3 #b7d9ed #b5cfe7' }
-  // A command: without edges until it is pointed at.
+  // A command: without edges until it is pointed at, on the page and, lit from above, on the bar.
   const command = {
-    minWidth: 0, padding: '2px 8px', border: '1px solid transparent', color: c.barInk, background: 'none', boxShadow: 'none',
-    '&:hover': { borderColor: dark ? '#5f7388' : '#bbcadb', background: dark ? 'rgba(255,255,255,.08)' : down('#f8fbfe', '#dce7f5'), boxShadow: c.inner },
-    '&:active': { borderColor: dark ? '#5f7388' : '#8aa4c1', background: dark ? 'rgba(0,0,0,.2)' : down('#cfdcec', '#dfe9f5'), boxShadow: 'none' }, '&.Mui-disabled': { color: c.off, background: 'none' }
+    minWidth: 0, padding: '2px 8px', border: '1px solid transparent', color: c.ink, background: 'none', boxShadow: 'none',
+    '&:hover': { borderColor: c.hotLine, background: c.hot, boxShadow: c.inner }, '&:active': { borderColor: c.chosenLine, background: c.chosen, boxShadow: 'none' },
+    '&.Mui-disabled': { color: c.off, background: 'none' }
+  }
+  const barCommand = {
+    ...command, color: '#fff', textShadow: '0 1px 1px rgba(0,0,0,.5)',
+    '&:hover': { borderColor: 'rgba(255,255,255,.5)', background: down('rgba(255,255,255,.45)', 'rgba(255,255,255,.2) 50%', 'rgba(160,230,255,.08) 50%', 'rgba(160,240,255,.4)'), boxShadow: '0 0 0 1px rgba(0,30,50,.45)' },
+    '&:active': { borderColor: 'rgba(255,255,255,.3)', background: 'rgba(0,20,40,.4)', boxShadow: '0 0 0 1px rgba(0,30,50,.45)' }, '&.Mui-disabled': { color: 'rgba(255,255,255,.5)', background: 'none' }
   }
   const PICTURE = svgUrl(`<linearGradient id='s' x1='0' y1='0' x2='0' y2='1'><stop offset='0' stop-color='#3f97e0'/><stop offset='1' stop-color='#d3ecff'/></linearGradient><rect x='1.5' y='3' width='17' height='14' fill='#fff' stroke='#7b8da3'/><path d='M3 4.5h14v11H3z' fill='url(#s)'/><circle cx='13.6' cy='7.6' r='1.6' fill='#fff6b8'/><path d='M3 15.5V13l4-4.2 3.4 3.7 2-2 4.6 4.3v.7z' fill='#4d973a'/>`, 20)
   const FOLDER = svgUrl(`<linearGradient id='f' x1='0' y1='0' x2='0' y2='1'><stop offset='0' stop-color='#fff6cf'/><stop offset='1' stop-color='#f6d36c'/></linearGradient><path d='M2.5 4.5h5.6l1.4 1.8h7.6v9.7H2.5z' fill='#e7b84a' stroke='#b88a26' stroke-width='.8'/><path d='M4.2 8h15l-2 8.3H2.4z' fill='url(#f)' stroke='#c2942f' stroke-width='.8'/>`, 20)
@@ -378,8 +386,9 @@ export function win7(dark: boolean): ThemeOptions[] {
   const thumb = { border: `1px solid ${dark ? '#5b636c' : '#979797'}`, borderRadius: 2, backgroundColor: c.scroll, backgroundImage: `linear-gradient(to right, ${dark ? '#565e67 45%, #474e56 45%, #4d555d' : '#f5f5f5 45%, #dfdfdf 45%, #d0d0d0'})` }
 
   const globals = {
-    ...captioned(CAPTION), ...magnifierLast, ...folderPictures(FOLDER, PICTURE), ...tileHover(`inset 0 0 0 1px ${c.hotLine}, inset 0 0 0 4px ${dark ? 'rgba(122,184,245,.4)' : 'rgba(220,235,252,.75)'}`), ...viewer(c.ground, { background: c.bar, borderBottom: `1px solid ${c.barLine}` }, c.barInk, c.soft, dark ? '#3a434d' : '#fff'),
-    ...tileFrame(`inset 0 0 0 1px ${c.chosenLine}, inset 0 0 0 5px ${dark ? '#3d6a9c' : '#c1dbfc'}, inset 0 0 0 6px rgba(255,255,255,.6)`),
+    ...captioned(CAPTION), ...magnifierLast, ...folderPictures(FOLDER, PICTURE),
+    // The toolbar of the Photo Gallery was nearly black.
+    ...viewer(dark ? c.ground : '#eef3fa', { background: down('#787d89', '#49516d 30%', '#2a2e3d 49%', '#101015 50%', '#15161f 80%', '#313e60'), borderBottom: '1px solid #05070c' }, '#fff', '#c3ccd8', '#3a434d'),
     ...scrollBars(17, c.track, thumb, { borderColor: c.buttonHotLine, backgroundImage: `linear-gradient(to right, ${dark ? '#4d6a82 45%, #355a78 45%, #3b6c90' : '#e3f4fc 45%, #bee6fd 45%, #a9dbf6'})` }, dark ? '#c3ccd6' : '#505050'),
     body: { backgroundColor: c.face },
     '@keyframes mt-glow': { '50%': { boxShadow: `${c.inner}, inset 0 0 4px 2px ${dark ? '#58b7ee' : '#34c6f4'}` } },
@@ -387,15 +396,20 @@ export function win7(dark: boolean): ThemeOptions[] {
 
     // The address bar goes the whole width of the window, over the navigation pane.
     '.mt-app.mt-app': { paddingTop: CAPTION + ADDRESS },
-    '.mt-nav.mt-nav': { ...glassAt(CAPTION), position: 'fixed', top: CAPTION, left: 0, right: 0, zIndex: 4, height: ADDRESS, borderBottom: `1px solid ${dark ? c.barLine : '#7f93aa'}` },
-    '.mt-nav .mt-nav-title': { height: 24, padding: '0 10px', border: `1px solid ${dark ? '#59626d' : '#7f93aa'}`, borderRadius: 2, background: c.field, fontSize: 12, lineHeight: '22px', '&::before': { content: '"▸"', marginRight: 7, paddingLeft: 23, color: c.soft, background: `${PICTURE} left center / 16px no-repeat` } },
+    '.mt-nav.mt-nav': { ...glassAt(CAPTION), position: 'fixed', top: CAPTION, left: 0, right: 0, zIndex: 4, height: ADDRESS, borderBottom: `1px solid ${dark ? '#000' : '#4d7ba6'}` },
+    '.mt-nav .mt-nav-title': { height: 24, padding: '0 10px', border: `1px solid ${dark ? '#59626d' : '#5f86ad'}`, borderRadius: 2, background: dark ? c.field : 'rgba(255,255,255,.88)', fontSize: 12, lineHeight: '22px', '&::before': { content: '"▸"', marginRight: 7, paddingLeft: 23, color: c.soft, background: `${PICTURE} left center / 16px no-repeat` } },
     '.mt-nav .mt-search.mt-search': { flex: '0 1 340px', marginLeft: 6 },
-    '.mt-nav .mt-search .MuiOutlinedInput-notchedOutline.MuiOutlinedInput-notchedOutline': { borderColor: dark ? '#59626d' : '#7f93aa' },
-    '.mt-search .MuiInputBase-input::placeholder': { fontStyle: 'italic' },
+    '.mt-nav .mt-search .MuiOutlinedInput-notchedOutline.MuiOutlinedInput-notchedOutline': { borderColor: dark ? '#59626d' : '#5f86ad' },
+    '.mt-nav .mt-search .MuiOutlinedInput-root': { background: dark ? c.field : 'rgba(255,255,255,.88)' }, '.mt-search .MuiInputBase-input::placeholder': { fontStyle: 'italic' },
     '.mt-search.mt-search': { padding: 6 }, 'div:not(.mt-nav) > .mt-search': { background: c.glassGround },
 
     '.mt-sidebar.mt-sidebar': { background: c.pane, borderColor: c.line, '&.MuiDrawer-paper': { boxShadow: '3px 0 10px rgba(0,0,0,.4)' } },
-    '.mt-heading.mt-heading': { padding: '12px 12px 4px', color: dark ? '#a9c7ee' : '#1e3287' },
+    '.mt-heading.mt-heading': { padding: '10px 6px 4px', color: c.soft },
+    // The favorite links are over the folders, which have a band of their own to open and close them.
+    '.mt-views > .mt-heading:last-child': {
+      margin: '8px -6px 4px', padding: '4px 12px', borderTop: `1px solid ${dark ? '#39424c' : '#dfe5e9'}`, color: dark ? '#8fbdf5' : '#1e4d92', background: dark ? down('#28303a', '#1b2025') : down('#eef5fb', '#fcfcfc')
+    },
+    '.mt-views .mt-row.mt-row': { minHeight: 24, color: c.link, '&:hover, &.mt-on': { color: c.ink } },
     '.mt-views': { padding: '0 6px' }, '.mt-add.mt-add': { padding: '0 6px 4px', '& > .MuiTextField-root': { width: 'auto', margin: '2px 8px 4px 18px' } },
     ...Object.fromEntries(VIEW_COLOURS.map((colour, i) => [`.mt-views .mt-row.mt-row:nth-of-type(${i + 1}) .MuiButton-startIcon`, { color: colour, ...(dark ? {} : { filter: 'drop-shadow(0 1px 0 #fff) drop-shadow(0 1px 1px rgba(0,0,0,.3))' }) }])),
     '.mt-add .mt-row .MuiButton-startIcon.MuiButton-startIcon': { '& svg': { color: 'transparent', background: `${FOLDER} center / contain no-repeat` } }, '.mt-foot': { padding: 6, borderTop: `1px solid ${c.line}` },
@@ -404,12 +418,12 @@ export function win7(dark: boolean): ThemeOptions[] {
       '&:hover': hot, '&.mt-on': chosen, '&.mt-on:hover': chosen, '&.Mui-focusVisible': focus
     },
     'div.mt-row.mt-row': { margin: '0 6px' },
-    '.mt-dim .mt-row.mt-on.mt-on, .mt-dim .mt-row.mt-on.mt-on:hover': { background: dark ? '#30363d' : '#e8e8e8', boxShadow: `inset 0 0 0 1px ${dark ? '#4b535c' : '#d9d9d9'}` },
+    '.mt-dim .mt-row.mt-on.mt-on, .mt-dim .mt-row.mt-on.mt-on:hover': { background: dark ? '#30363d' : down('#fafafb', '#e5e5e5'), boxShadow: `inset 0 0 0 1px ${dark ? '#4b535c' : '#d9d9d9'}` },
 
     // The command bar. Under it, on the page, is how the photos are arranged.
     '.mt-bar.mt-bar': {
-      minHeight: 32, padding: '3px 8px 3px 14px', color: c.barInk, background: c.bar, borderBottom: `1px solid ${c.barLine}`, boxShadow: c.inner,
-      '& .MuiTypography-root': { color: 'inherit' }, '& .MuiButton-text, & .MuiButton-outlined': command
+      ...BAR, minHeight: 32, padding: '3px 8px 3px 14px', borderBottom: `1px solid ${c.barLine}`,
+      '& .MuiTypography-root, & .MuiSvgIcon-root, & .MuiIconButton-root': { color: 'inherit' }, '& .MuiButton-text, & .MuiButton-outlined': barCommand
     },
     '.mt-sort.mt-sort': {
       padding: '6px 14px 2px', '& .MuiButton-text': command,
@@ -423,8 +437,13 @@ export function win7(dark: boolean): ThemeOptions[] {
       paddingLeft: 8, '& .MuiTypography-root': { color: c.title, fontWeight: 400 }, '& .MuiTypography-caption': { color: c.soft },
       '&::after': { content: '""', flex: 1, height: '1px', marginLeft: 8, background: dark ? '#3a4654' : '#e2e8f3' }
     },
-    'div.mt-tile': { boxShadow: `0 1px 3px rgba(0,0,0,${dark ? 0.7 : 0.35})` },
-    '.mt-panel.mt-panel': { background: dark ? '#242a31' : '#f1f5fb', borderColor: dark ? '#3a424c' : '#c9d7ea' }
+    // A print with a white margin, lying on the page.
+    'div.mt-tile': { border: `3px solid ${dark ? '#6f7981' : '#fff'}`, boxShadow: `0 0 0 1px ${dark ? '#000' : '#c4c9d0'}, 2px 3px 5px rgba(0,0,0,${dark ? 0.7 : 0.35})` },
+    '@media (hover: hover)': { 'div.mt-tile.mt-tile:hover': { boxShadow: `0 0 0 1px ${dark ? '#4aa3c7' : '#8fd6f7'}, 0 0 8px 3px ${dark ? 'rgba(74,163,199,.55)' : 'rgba(110,200,245,.75)'}` } },
+    // Chosen, it lies on a plate, as an item of a folder does.
+    'div.mt-tile.mt-tile[data-selected="true"]': { boxShadow: `0 0 0 4px ${dark ? '#245a72' : '#cfeefc'}, 0 0 0 5px ${dark ? '#4aa3c7' : '#6fc9f0'}` },
+    // What the details pane says of a file lies on the palest blue.
+    '.mt-panel.mt-panel': { background: dark ? 'linear-gradient(to right, #20282e, #1b3140)' : 'linear-gradient(to right, #f1fbfe 35%, #dcf0f9 70%, #bddaf0)', borderColor: dark ? '#3a424c' : '#a9c6dc' }
   }
 
   return [common(spec), {

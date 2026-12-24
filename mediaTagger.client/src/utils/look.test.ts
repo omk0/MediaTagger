@@ -27,6 +27,10 @@ test('a look stored before there was more to choose follows the system and the s
   assert.equal(parseLook('{"look":"ios7","layout":"watch"}').layout, 'auto')
 })
 
+test('Windows 7, which is no longer offered, is read as Vista', () => {
+  assert.equal(parseLook('{"look":"win7","dark":true}').look, 'winvista')
+})
+
 test('the theme is the system\'s until it is chosen by hand', () => {
   const choice = { ...DEFAULT_LOOK, look: 'ios7' as const }
   assert.equal(shownLook(choice, true).dark, true)
@@ -83,8 +87,8 @@ test('only the looks of Apple are laid out anew for a mouse', () => {
 
 test('each Windows has its views and its name where it had them', () => {
   const windows = LOOKS.map(l => l.value).filter(isWindows)
-  assert.deepEqual(windows.filter(hasViewList), ['winxp', 'win7', 'win10', 'win11'])
-  assert.deepEqual(windows.filter(hasCaption), ['win98', 'winxp', 'win7'])
+  assert.deepEqual(windows.filter(hasViewList), ['winxp', 'winvista', 'win10', 'win11'])
+  assert.deepEqual(windows.filter(hasCaption), ['win98', 'winxp', 'winvista'])
   for (const look of ['standard', 'ios6', 'ios7', 'ios26'] as const)
     assert.ok(!hasViewList(look) && !hasCaption(look))
 })
