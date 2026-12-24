@@ -117,6 +117,44 @@ public class GroupRulesTests
     }
 
     [Fact]
+    public void A_group_taken_off_several_photos_stays_off_and_leaves_the_rest()
+    {
+        var root = TempFolder();
+        try
+        {
+            var rules = Open(root);
+            rules.Save(new[] { new GroupRule { Group = "Сім'я", People = new() { "Мама" } } });
+            var tags = new TagsService(rules);
+            string Photo(string name) => Path.Combine(root, name);
+            tags.UpdateFileTags(Photo("a.jpg"), new FileTags { People = new() { "Мама" }, Groups = new() { "Робота" }, Notes = "дача" });
+            tags.UpdateFileTags(Photo("b.jpg"), new FileTags { Groups = new() { "сім'я " } });
+            tags.UpdateFileTags(Photo("c.jpg"), new FileTags { Groups = new() { "Робота" } });
+            Assert.Equal(new[] { "Робота", "Сім'я" }, tags.GetFileTags(Photo("a.jpg")).Groups);
+
+            var all = new[] { "a.jpg", "b.jpg", "c.jpg", "untagged.jpg" }.Select(Photo).ToList();
+            var result = tags.RemoveGroups(all, new[] { "Сім'я" });
+
+            Assert.Equal(2, result.Updated);
+            Assert.Empty(result.RuleGroups);
+            var a = tags.GetFileTags(Photo("a.jpg"));
+            Assert.Equal(new[] { "Робота" }, a.Groups);
+            Assert.Equal(new[] { "Мама" }, a.People);
+            Assert.Equal("дача", a.Notes);
+            Assert.Null(a.GroupsByRule);
+            Assert.Empty(tags.GetFileTags(Photo("b.jpg")).Groups);
+            Assert.Equal(new[] { "Робота" }, tags.GetFileTags(Photo("c.jpg")).Groups);
+            Assert.False(tags.ReadTagsFile(root).Files.ContainsKey("untagged.jpg"));
+
+            // Nothing left to take off: the file is not written again.
+            var written = 0;
+            tags.FolderChanged += _ => written++;
+            Assert.Equal(0, tags.RemoveGroups(all, new[] { "Сім'я" }).Updated);
+            Assert.Equal(0, written);
+        }
+        finally { Directory.Delete(root, recursive: true); }
+    }
+
+    [Fact]
     public void Bulk_tags_report_the_groups_rules_added_and_skip_disabled_rules()
     {
         var root = TempFolder();

@@ -203,6 +203,14 @@ public class GroupRulesService
         foreach (var group in groups) Record(tags, group, null);
     }
 
+    /// <summary>Takes groups off the photo, with the record of what added them. False when it had none of them.</summary>
+    public static bool Remove(FileTags tags, IReadOnlyCollection<string> groups)
+    {
+        if (tags.Groups == null || tags.Groups.RemoveAll(g => groups.Any(other => SameGroup(g, other))) == 0) return false;
+        KeepRecords(tags, tags);
+        return true;
+    }
+
     private static bool SameGroup(string a, string b) => a.Trim().Equals(b.Trim(), StringComparison.OrdinalIgnoreCase);
 
     /// <summary>An enabled rule that gives the photo this group, the one named first if it still does.</summary>

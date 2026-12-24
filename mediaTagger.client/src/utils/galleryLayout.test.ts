@@ -151,6 +151,22 @@ test('the picture at the top stays there when the mode, the width or the sizes c
   }
 })
 
+test('bars the photos go under keep the first row clear, and the place is held below them', () => {
+  const groups = [{ label: 'one', files: files(mixed(300, 1), 'a') }]
+  const above = 190
+  const plain = layoutGallery(groups, { width: 1280, phone: false })
+  const { rows, height } = layoutGallery(groups, { width: 1280, phone: false, above })
+  assert.equal(rows[0].top, above)
+  assert.equal(height, plain.height + above)
+  for (const scrollTop of [1, 1000, 3333]) {
+    const anchor = anchorAt(rows, scrollTop, above)!
+    // The same photo as without the bars, so they can grow or go without moving it.
+    assert.deepEqual(anchor, anchorAt(plain.rows, scrollTop))
+    assert.equal(scrollTopFor(rows, anchor, above), scrollTop)
+    assert.equal(scrollTopFor(plain.rows, anchor), scrollTop)
+  }
+})
+
 test('the very top has nothing to hold on to, and a missing file has no place', () => {
   const { rows } = layoutGallery(one([1, 1, 1]), { width: 900, phone: false, ratioOf })
   assert.equal(anchorAt(rows, 0), null)

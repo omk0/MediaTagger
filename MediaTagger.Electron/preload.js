@@ -1,10 +1,10 @@
 const { contextBridge, ipcRenderer } = require('electron')
 
 contextBridge.exposeInMainWorld('electronAPI', {
-  // Native drag — sends real file path to OS drag system.
+  // Native drag — sends the real paths of every dragged file to the OS drag system.
   // previewDataUrl carries the drag icon for formats Chromium cannot decode.
-  startNativeDrag: (filePath, previewDataUrl) => {
-    ipcRenderer.send('start-native-drag', { filePath, previewDataUrl })
+  startNativeDrag: (filePaths, previewDataUrl) => {
+    ipcRenderer.send('start-native-drag', { filePaths, previewDataUrl })
   },
 
   // Open folder picker dialog

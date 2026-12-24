@@ -10,6 +10,7 @@ import markerIcon2x from 'leaflet/dist/images/marker-icon-2x.png'
 import markerIcon from 'leaflet/dist/images/marker-icon.png'
 import markerShadow from 'leaflet/dist/images/marker-shadow.png'
 import { MediaFile, mediaApi, THUMB_SIZE_SMALL } from '../api/client'
+import { folderName } from '../utils/library'
 import { LightboxViewer } from './LightboxViewer'
 import { MapAutoResize } from './MapAutoResize'
 
@@ -233,12 +234,13 @@ export function MapView({ roots, refreshKey, active, onShowInApp, closeViewerOnO
   return (
     <Box sx={{ height: '100%', position: 'relative' }}>
       <Paper elevation={2} sx={{
-        position: 'absolute', top: 10, left: 10, zIndex: 1000,
+        // Beside the zoom buttons, which are in the corner.
+        position: 'absolute', top: 10, left: 54, maxWidth: 'calc(100% - 64px)', zIndex: 1000,
         px: 1.5, py: 0.5, borderRadius: 2,
         bgcolor: 'background.paper', border: '1px solid', borderColor: 'divider'
       }}>
         <Typography variant="caption" color="text.secondary">
-          📍 {files.length} фото у «{folderPath.split(/[\\/]/).pop()}» · клік на маркер — перегляд
+          📍 {files.length} фото {roots.length > 1 ? 'в усіх папках' : `у «${folderName(roots[0])}»`} · клік на маркер — перегляд
         </Typography>
         {loading && <CircularProgress size={12} sx={{ ml: 1, verticalAlign: 'middle' }} />}
       </Paper>

@@ -65,7 +65,7 @@ export function RecapsPanel({ roots, active, closeViewerOnOutsideClick, copyPhot
   }
 
   return (
-    <Box sx={{ height: '100%', overflowY: 'auto', px: 2, py: 1.5 }}>
+    <Box className="mt-scroll" sx={{ height: '100%', overflowY: 'auto', px: 2, py: 1.5 }}>
       {groups == null ? (
         <Typography color="text.secondary" variant="body2">Збираю спогади…</Typography>
       ) : groups.length === 0 ? (

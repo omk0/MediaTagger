@@ -1,7 +1,7 @@
 import test from 'node:test'
 import assert from 'node:assert/strict'
 import type { MediaFile } from '../api/client'
-import { captureDateMs, fallbackDate, groupFiles, sortFiles } from './mediaOrder.ts'
+import { captureDateMs, fallbackDate, groupFiles, pathsToDrag, sortFiles } from './mediaOrder.ts'
 
 function file(name: string, modified: string, dateTaken?: string, exifDate?: string, nameDate?: string): MediaFile {
   return {
@@ -50,4 +50,16 @@ test('a file with no usable time at all is still undated, after the rest', () =>
   const sorted = sortFiles(files, 'dateTaken', 'desc')
   assert.deepEqual(sorted.map(f => f.fileName), ['scan.jpg', 'blank.jpg'])
   assert.equal(groupFiles(sorted, 'date').at(-1)?.label, 'Без дати')
+})
+
+test('dragging a selected file takes the whole selection, in the order on screen', () => {
+  const files = ['a.jpg', 'b.jpg', 'c.jpg', 'd.jpg'].map(name => file(name, ''))
+  const selected = new Set(['C:/p/d.jpg', 'C:/p/a.jpg', 'C:/p/c.jpg'])
+  assert.deepEqual(pathsToDrag('C:/p/c.jpg', selected, files), ['C:/p/a.jpg', 'C:/p/c.jpg', 'C:/p/d.jpg'])
+})
+
+test('dragging a file outside the selection takes only that file', () => {
+  const files = ['a.jpg', 'b.jpg', 'c.jpg'].map(name => file(name, ''))
+  assert.deepEqual(pathsToDrag('C:/p/b.jpg', new Set(['C:/p/a.jpg', 'C:/p/c.jpg']), files), ['C:/p/b.jpg'])
+  assert.deepEqual(pathsToDrag('C:/p/b.jpg', new Set(), files), ['C:/p/b.jpg'])
 })

@@ -4,7 +4,7 @@ import { mediaApi } from '../api/client'
 declare global {
   interface Window {
     electronAPI?: {
-      startNativeDrag: (filePath: string, previewDataUrl?: string) => void
+      startNativeDrag: (filePaths: string[], previewDataUrl?: string) => void
       selectFolder: () => Promise<string | null>
       revealInExplorer: (filePath: string) => void
       openFile: (filePath: string) => void
@@ -42,8 +42,8 @@ export function useElectron() {
     apiOrigin: api?.apiOrigin || '',
     setApiOrigin: api?.setApiOrigin,
     selectFolder: () => api?.selectFolder() ?? Promise.resolve(null),
-    startNativeDrag: (filePath: string, previewDataUrl?: string) =>
-      api?.startNativeDrag(filePath, previewDataUrl),
+    startNativeDrag: (filePaths: string[], previewDataUrl?: string) =>
+      api?.startNativeDrag(filePaths, previewDataUrl),
     revealInExplorer: (filePath: string) => api?.revealInExplorer(filePath),
     openFile: (filePath: string) => api?.openFile(filePath),
     // Electron writes the system clipboard Telegram pastes from. A browser tab uses

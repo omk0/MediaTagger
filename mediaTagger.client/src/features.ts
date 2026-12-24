@@ -17,6 +17,8 @@ export const FEATURES = {
   thumbnailCache: 'thumbnail-cache',
   pictureSizes: 'picture-sizes',
   duplicates: 'duplicates',
+  upload: 'upload',
+  removeGroups: 'remove-groups',
   secretFolders: 'secret-folders'
 } as const
 
@@ -40,6 +42,8 @@ export const FEATURE_ROUTES: { feature: FeatureId; path: string }[] = [
   { feature: FEATURES.thumbnailCache, path: '/settings/thumbnail-cache' },
   { feature: FEATURES.pictureSizes, path: '/media/picture-sizes' },
   { feature: FEATURES.duplicates, path: '/duplicates' },
+  { feature: FEATURES.upload, path: '/media/upload' },
+  { feature: FEATURES.removeGroups, path: '/media/tags/remove-groups' },
   { feature: FEATURES.secretFolders, path: '/secret/' }
 ]
 

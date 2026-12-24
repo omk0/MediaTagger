@@ -135,7 +135,13 @@ function Viewer({ folderPath, item, preview, onStep, onClose }: {
   const when = new Date(dateOf(meta)).toLocaleString('uk-UA')
   const lines = tagLines(meta)
   return (
-    <Dialog open fullScreen onClose={onClose} aria-label={meta.name} PaperProps={{ sx: { bgcolor: '#000', backgroundImage: 'none' } }}>
+    <Dialog open fullScreen onClose={onClose} aria-label={meta.name} PaperProps={{ sx: {
+      '&&': { background: '#000', color: '#fff' },
+      // Black in every look, so the dark text and buttons of a light one would vanish on it.
+      '&& .MuiIconButton-root.MuiIconButton-root': { color: '#fff' },
+      '& .MuiTypography-root.MuiTypography-root': { color: 'rgba(255,255,255,0.7)' },
+      '& .MuiTypography-body2.MuiTypography-body2': { color: '#fff' }
+    } }}>
       <Box sx={{ display: 'flex', alignItems: 'flex-start', gap: 1, p: 1 }}>
         <Box sx={{ minWidth: 0, flex: 1, maxHeight: '28vh', overflow: 'auto' }}>
           <Typography variant="body2" noWrap title={meta.path}>{meta.name}</Typography>
@@ -222,7 +228,7 @@ export function SecretAlbum({ folderPath, vaultKey, onLock }: {
   const close = useCallback(() => setOpen(null), [])
 
   return (
-    <Box sx={{ flex: 1, minHeight: 0, overflow: 'auto', p: 2, pt: 1 }}>
+    <Box className="mt-scroll" sx={{ flex: 1, minHeight: 0, overflow: 'auto', p: 2, pt: 1 }}>
       <Box sx={{ display: 'flex', alignItems: 'center', gap: 1, mb: 1 }}>
         <Typography variant="body2" color="text.secondary" sx={{ flex: 1 }}>{items && `Файлів: ${count}`}</Typography>
         <Button size="small" startIcon={<LockIcon />} onClick={onLock}>Замкнути</Button>

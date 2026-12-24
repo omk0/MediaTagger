@@ -113,10 +113,11 @@ public class ThumbnailService
     /// Path to a cached JPEG for <paramref name="filePath"/>, or null when none is needed
     /// or none could be produced. <paramref name="maxSize"/> bounds the longest edge;
     /// pass 0 for a full-resolution conversion. For a video, <paramref name="at"/> picks the
-    /// frame (seconds in); without it the usual cover frame is used.
+    /// frame (seconds in); without it the usual cover frame is used. <paramref name="square"/>
+    /// keeps only the middle, and <paramref name="maxSize"/> is then the side, below the grid's size.
     /// </summary>
     public async Task<string?> GetThumbnailPath(string filePath, int maxSize = 0, CancellationToken cancel = default,
-        double? at = null)
+        double? at = null, bool square = false)
     {
         var ext = Path.GetExtension(filePath);
         var isVideo = VideoExtensions.Contains(ext);
@@ -127,16 +128,18 @@ public class ThumbnailService
         if (isVideo && !_ffmpegAvailable) return null;
         if (!isVideo) at = null;
 
-        var cachePath = GetCachePath(filePath, maxSize, at);
+        var cachePath = GetCachePath(filePath, maxSize, at, square);
         if (IsCacheValid(cachePath, filePath)) { Touch(cachePath); return cachePath; }
         // Made under the old, path-based name before a rename or move: it is still the right picture.
-        if (AdoptLegacyEntry(filePath, maxSize, at, cachePath)) return cachePath;
+        if (!square && AdoptLegacyEntry(filePath, maxSize, at, cachePath)) return cachePath;
 
         // Small previews are cut from the grid-sized one, which the gallery has
         // usually made already and which is a few kilobytes to decode.
         string? basePath = null;
         if (maxSize > 0 && maxSize < BaseSize)
             basePath = await GetThumbnailPath(filePath, BaseSize, cancel, at);
+        // Only that one is ever cut square.
+        if (square && basePath == null) return null;
 
         // A tile that scrolled away while waiting gives up its place here, so the
         // ones still on screen are not queued behind it.
@@ -154,7 +157,7 @@ public class ThumbnailService
                 await _workSlots.WaitAsync(cancel);
                 try
                 {
-                    if (basePath != null) await Task.Run(() => RenderInProcess(basePath, tempPath, maxSize));
+                    if (basePath != null) await Task.Run(() => RenderInProcess(basePath, tempPath, maxSize, square));
                     else if (isVideo && at != null) await SnapshotAsync(filePath, tempPath, at.Value, maxSize);
                     else if (isVideo) await ExtractVideoFrameAsync(filePath, tempPath, maxSize);
                     else await RenderImageAsync(filePath, tempPath, maxSize, isHeic);
@@ -341,14 +344,14 @@ public class ThumbnailService
     /// Named from what the picture is — the file's name, size and time — rather than where
     /// it lives, so a rename or a move does not throw away every preview under it.
     /// </summary>
-    private string GetCachePath(string filePath, int maxSize, double? at = null)
+    private string GetCachePath(string filePath, int maxSize, double? at = null, bool square = false)
     {
         FileInfo info;
         try { info = new FileInfo(filePath); }
         catch { return GetLegacyCachePath(filePath, maxSize, at); }
         if (!info.Exists) return GetLegacyCachePath(filePath, maxSize, at);
 
-        var identity = $"{info.Name.ToLowerInvariant()}|{info.Length}|{info.LastWriteTimeUtc.Ticks}|{maxSize}{FrameKey(at)}";
+        var identity = $"{info.Name.ToLowerInvariant()}|{info.Length}|{info.LastWriteTimeUtc.Ticks}|{maxSize}{FrameKey(at)}{(square ? "|square" : "")}";
         var cacheKey = Convert.ToHexString(
             System.Security.Cryptography.MD5.HashData(System.Text.Encoding.UTF8.GetBytes(identity)));
         return Path.Combine(_cacheDir, "f" + cacheKey + ".jpg");
@@ -491,7 +494,7 @@ public class ThumbnailService
         await ConvertImageAsync(source, outJpeg, maxSize, isHeic);
     }
 
-    private static void RenderInProcess(string source, string outJpeg, int maxSize)
+    private static void RenderInProcess(string source, string outJpeg, int maxSize, bool square = false)
     {
         var settings = new MagickReadSettings();
         // Lets the JPEG decoder skip detail the thumbnail would throw away anyway.
@@ -504,6 +507,13 @@ public class ThumbnailService
 
         // Phones record rotation as a flag; bake it in before the flag is stripped.
         image.AutoOrient();
+
+        if (square)
+        {
+            var side = Math.Min(image.Width, image.Height);
+            image.Crop(side, side, Gravity.Center);
+            image.ResetPage();
+        }
 
         if (maxSize > 0 && (image.Width > maxSize || image.Height > maxSize))
             image.Thumbnail((uint)maxSize, (uint)maxSize);

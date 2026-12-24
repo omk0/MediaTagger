@@ -22,9 +22,9 @@ import FavoriteBorderIcon from '@mui/icons-material/FavoriteBorder'
 import PhotoLibraryIcon from '@mui/icons-material/PhotoLibrary'
 import { FEATURES, MediaFile, apiIsLocal, mediaApi, THUMB_SIZE } from '../api/client'
 import { remoteHides } from '../remoteUi'
-import { FileGroup, GroupField, SortDir, SortField } from '../utils/mediaOrder'
+import { FileGroup, GroupField, SortDir, SortField, pathsToDrag } from '../utils/mediaOrder'
 import {
-  GRID_GAP, GRID_PADDING, GalleryAnchor, GalleryRow, anchorAt, layoutGallery, rowOf, scrollTopFor, tileMinWidth
+  GalleryAnchor, GalleryRow, anchorAt, layoutGallery, rowOf, scrollTopFor, tileMinWidth
 } from '../utils/galleryLayout'
 import { Thumbnail } from './Thumbnail'
 import { FAVORITE_COLOR, favoriteLabel } from './FavoriteButton'
@@ -32,6 +32,8 @@ import { useElectron } from '../hooks/useElectron'
 import { usePhoneLayout } from '../hooks/usePhoneLayout'
 import { pictureRatio, usePictureSizes } from '../hooks/usePictureSizes'
 import { useStoredFlag } from '../hooks/useStoredFlag'
+import { useLook, useMacLayout } from '../hooks/useLook'
+import { gallerySpacing } from '../utils/look'
 import { useFeature } from '../useFeature'
 
 // Rows kept mounted beyond each edge of the viewport, so a normal scroll never
@@ -45,6 +47,7 @@ const NARROW_TILE = 130
 const ORIGINAL_RATIO_KEY = 'mediatagger.galleryOriginalRatio'
 // Matches the size the main process shrinks drag icons to.
 const DRAG_ICON_SIZE = 64
+const NOTHING_DRAGGED: ReadonlySet<string> = new Set()
 // How long a tile the gallery was asked to show stays outlined.
 const REVEAL_MS = 1800
 
@@ -75,6 +78,12 @@ interface Props {
   onShowInFolder?: (file: MediaFile) => void
   /** Scroll to this file once it is listed and outline it for a moment. A new `at` asks again. */
   reveal?: { path: string; at: number } | null
+  /** Shown over the sorting: where these photos are from. */
+  header?: React.ReactNode
+  /** The files are those of every library folder, not of one. */
+  library?: boolean
+  /** The photos scroll under the bars rather than below them. */
+  under?: boolean
 }
 
 /**
@@ -156,6 +165,7 @@ const Tile = memo(function Tile({ file, selected, dragging, onClick, onDoubleCli
   const besideHeart = !!onFavorite && (!narrow || favorite)
   return (
     <TileRoot
+      className="mt-tile"
       style={width === undefined ? undefined : { width, flex: 'none' }}
       draggable={canDrag}
       data-selected={selected}
@@ -258,14 +268,14 @@ export function MediaGallery({
   groups, orderedFiles, loading, recursive, onRecursiveChange,
   sortField, sortDir, groupBy, onSortField, onSortDir, onGroupBy,
   selectedPaths, onSelectionChange, onDoubleClick, onDelete, onRename, onMove, onToggleFavorite,
-  onShowInFolder, reveal
+  onShowInFolder, reveal, header, library = false, under = false
 }: Props) {
   const { startNativeDrag, isElectron, revealInExplorer, openFile } = useElectron()
   const canDrag = !remoteHides('native-drag', apiIsLocal)
   const canOpenFile = !remoteHides('open-local-file', apiIsLocal)
   const canReveal = !remoteHides('reveal-in-explorer', apiIsLocal)
   const phone = usePhoneLayout()
-  const [draggingPath, setDraggingPath] = useState<string | null>(null)
+  const [draggingPaths, setDraggingPaths] = useState<ReadonlySet<string>>(NOTHING_DRAGGED)
   const [menuAnchor, setMenuAnchor] = useState<{ el: HTMLElement; file: MediaFile } | null>(null)
   // Held in state, not a ref: the scroller only exists once there are files to show,
   // and both the virtualizer and the width observer need to hear about it arriving.
@@ -304,11 +314,24 @@ export function MediaGallery({
   }
   const sizesVersion = usePictureSizes(orderedFiles, original, nearby)
 
+  const spacing = gallerySpacing(useLook().look, useMacLayout())
+  // The bars wrap onto more lines in a narrow window, so how much they cover is measured.
+  const [head, setHead] = useState<HTMLDivElement | null>(null)
+  const [headHeight, setHeadHeight] = useState(0)
+  useLayoutEffect(() => {
+    if (!head || !under) return
+    const measure = () => { if (head.offsetHeight > 0) setHeadHeight(head.offsetHeight) }
+    measure()
+    const observer = new ResizeObserver(measure)
+    observer.observe(head)
+    return () => observer.disconnect()
+  }, [head, under])
+  const above = under ? headHeight : 0
   const layout = useMemo(
-    () => layoutGallery(groups, { width, phone, ratioOf: original ? pictureRatio : null }),
+    () => layoutGallery(groups, { width, phone, ratioOf: original ? pictureRatio : null, spacing, above }),
     // The version stands for the sizes found since; pictureRatio reads them where they are kept.
     // eslint-disable-next-line react-hooks/exhaustive-deps
-    [groups, width, phone, original, sizesVersion])
+    [groups, width, phone, original, sizesVersion, spacing, above])
   const { rows, columns } = layout
 
   // Only the rows near the viewport are mounted. Every row's height is known up
@@ -319,7 +342,7 @@ export function MediaGallery({
     estimateSize: index => rows[index].size,
     overscan: OVERSCAN_ROWS,
     paddingStart: rows[0]?.top ?? 0,
-    paddingEnd: GRID_PADDING
+    paddingEnd: spacing.padding + spacing.end
   })
 
   // What to keep in view while rows change under it: the picture at the top of the window,
@@ -331,10 +354,13 @@ export function MediaGallery({
   // A hidden tab has no scroll position to set. It is set when the tab is back.
   const placeLater = useRef(false)
 
+  const currentAbove = useRef(above)
+  currentAbove.current = above
+
   const place = useCallback((rows: GalleryRow[]) => {
     if (!scroller || !anchor.current) return
     if (scroller.clientHeight === 0) { placeLater.current = true; return }
-    const target = scrollTopFor(rows, anchor.current)
+    const target = scrollTopFor(rows, anchor.current, currentAbove.current)
     if (target === null) return
     scroller.scrollTop = target
     placedAt.current = scroller.scrollTop
@@ -347,12 +373,12 @@ export function MediaGallery({
   currentRows.current = rows
   useEffect(() => {
     if (!scroller) return
-    anchor.current = anchorAt(currentRows.current, scroller.scrollTop)
+    anchor.current = anchorAt(currentRows.current, scroller.scrollTop, currentAbove.current)
     const onScroll = () => {
       if (scroller.clientHeight === 0) return
       if (placedAt.current !== null && Math.abs(scroller.scrollTop - placedAt.current) <= 1) return
       placedAt.current = null
-      anchor.current = anchorAt(currentRows.current, scroller.scrollTop)
+      anchor.current = anchorAt(currentRows.current, scroller.scrollTop, currentAbove.current)
     }
     scroller.addEventListener('scroll', onScroll, { passive: true })
     const observer = new ResizeObserver(() => {
@@ -372,7 +398,7 @@ export function MediaGallery({
     if (laidOutGroups.current === groups) place(rows)
     else if (scroller && scroller.clientHeight > 0) {
       placedAt.current = null
-      anchor.current = anchorAt(rows, scroller.scrollTop)
+      anchor.current = anchorAt(rows, scroller.scrollTop, currentAbove.current)
     }
     laidOutGroups.current = groups
     virtualizer.measure()
@@ -391,11 +417,11 @@ export function MediaGallery({
     if (!row) return
     revealHandled.current = reveal.at
     // In the middle of the window, and held there while sizes come in around it.
-    anchor.current = { path: reveal.path, offset: Math.max(0, (scroller.clientHeight - row.height) / 2) }
+    anchor.current = { path: reveal.path, offset: Math.max(0, (scroller.clientHeight - above - row.height) / 2) }
     place(rows)
     virtualizer.measure()
     setRevealedPath(reveal.path)
-  }, [reveal, rows, loading, scroller, width, virtualizer, place])
+  }, [reveal, rows, loading, scroller, width, above, virtualizer, place])
   useEffect(() => {
     if (!revealedPath) return
     const timer = setTimeout(() => setRevealedPath(null), REVEAL_MS)
@@ -445,14 +471,15 @@ export function MediaGallery({
   }, [])
 
   const handleDragStart = useCallback((e: React.DragEvent, file: MediaFile) => {
-    const { isElectron, startNativeDrag } = latest.current
+    const { isElectron, startNativeDrag, selectedSet, orderedFiles } = latest.current
+    const paths = pathsToDrag(file.filePath, selectedSet, orderedFiles)
     if (isElectron) {
       e.preventDefault()
-      setDraggingPath(file.filePath)
-      startNativeDrag?.(file.filePath, captureDragPreview(e.currentTarget))
-      setTimeout(() => setDraggingPath(null), 500)
+      setDraggingPaths(new Set(paths))
+      startNativeDrag?.(paths, captureDragPreview(e.currentTarget))
+      setTimeout(() => setDraggingPaths(NOTHING_DRAGGED), 500)
     } else {
-      e.dataTransfer.setData('text/plain', file.filePath)
+      e.dataTransfer.setData('text/plain', paths.join('\n'))
     }
   }, [])
 
@@ -478,7 +505,7 @@ export function MediaGallery({
     }
 
     return (
-      <Box sx={{ display: 'flex', alignItems: 'flex-end', gap: 0.5, px: 2, pb: 0.5, height: '100%' }}>
+      <Box className="mt-day" sx={{ display: 'flex', alignItems: 'flex-end', gap: 0.5, px: 2, pb: 0.5, height: '100%' }}>
         <Tooltip title={allChosen ? 'Зняти виділення групи' : 'Виділити всю групу'}>
           <Checkbox
             size="small"
@@ -524,7 +551,8 @@ export function MediaGallery({
     body = (
       <Box sx={{ display: 'flex', alignItems: 'center', justifyContent: 'center', height: 300 }}>
         <Typography color="text.secondary">
-          {recursive
+          {library ? 'Немає медіафайлів'
+            : recursive
             ? 'Немає медіафайлів у цій папці та підпапках'
             : 'Немає медіафайлів у цій папці'}
         </Typography>
@@ -550,14 +578,14 @@ export function MediaGallery({
                     ...(row.widths
                       ? { display: 'flex' }
                       : { display: 'grid', gridTemplateColumns: `repeat(${columns}, minmax(0, 1fr))` }),
-                    gap: GRID_GAP, padding: `0 ${GRID_PADDING}px`, height: row.height
+                    gap: spacing.gap, padding: `0 ${spacing.padding}px`, height: row.height
                   }}>
                     {row.files.map((file, i) => (
                       <Tile
                         key={file.filePath}
                         file={file}
                         selected={selectedSet.has(file.filePath)}
-                        dragging={draggingPath === file.filePath}
+                        dragging={draggingPaths.has(file.filePath)}
                         onClick={handleTileClick}
                         onDoubleClick={onDoubleClick}
                         onDragStart={handleDragStart}
@@ -579,8 +607,13 @@ export function MediaGallery({
   }
 
   return (
-    <Box sx={{ flex: 1, minHeight: 0, display: 'flex', flexDirection: 'column', overflow: 'hidden' }}>
-      {sortBar}
+    <Box sx={{ flex: 1, minHeight: 0, display: 'flex', flexDirection: 'column', overflow: 'hidden', position: 'relative' }}>
+      <Box ref={setHead} className={under ? 'mt-head mt-head-over' : 'mt-head'} sx={{ flexShrink: 0 }}>
+        {header}
+        {sortBar}
+      </Box>
+      {/* The grid lays itself out clear of the bars; what stands in for it is pushed down. */}
+      {above > 0 && (loading || orderedFiles.length === 0) && <Box sx={{ height: above, flexShrink: 0 }} />}
       {body}
 
       {/* Context menu */}
@@ -597,7 +630,7 @@ export function MediaGallery({
         )}
         {onShowInFolder && (
           <MenuItem onClick={() => { if (menuAnchor) onShowInFolder(menuAnchor.file) }}>
-            <PhotoLibraryIcon fontSize="small" sx={{ mr: 1 }} /> Показати в галереї
+            <PhotoLibraryIcon fontSize="small" sx={{ mr: 1 }} /> Показати в папці
           </MenuItem>
         )}
         {canReveal && (
@@ -739,7 +772,7 @@ function SortBar({ sortField, sortDir, onSortField, onSortDir, groupBy, onGroupB
 
   if (phone) {
     return (
-      <Box sx={{ display: 'flex', alignItems: 'center', gap: 1, px: 2, pt: 1, pb: 0.5, flexShrink: 0 }}>
+      <Box className="mt-sort" sx={{ display: 'flex', alignItems: 'center', gap: 1, px: 2, pt: 1, pb: 0.5, flexShrink: 0 }}>
         <Button size="small" color="inherit" startIcon={<SortIcon />}
           onClick={e => setOptionsAnchor(e.currentTarget)}
           sx={{ color: 'text.secondary', textTransform: 'none', minWidth: 0 }}>
@@ -763,7 +796,7 @@ function SortBar({ sortField, sortDir, onSortField, onSortDir, groupBy, onGroupB
   }
 
   return (
-    <Box sx={{ display: 'flex', alignItems: 'center', gap: 1, px: 2, pt: 1, pb: 0.5, flexWrap: 'wrap', flexShrink: 0 }}>
+    <Box className="mt-sort" sx={{ display: 'flex', alignItems: 'center', gap: 1, px: 2, pt: 1, pb: 0.5, flexWrap: 'wrap', flexShrink: 0 }}>
       <SortIcon fontSize="small" sx={{ color: 'text.secondary' }} />
       {sortSelect}
       {dirSelect}
@@ -777,7 +810,7 @@ function SortBar({ sortField, sortDir, onSortField, onSortDir, groupBy, onGroupB
 
       {selected || (
         // Keyboard and mouse only; a touch screen has neither.
-        <Typography variant="caption" color="text.secondary"
+        <Typography className="mt-hint" variant="caption" color="text.secondary"
           sx={{ ml: 'auto', '@media (hover: none)': { display: 'none' } }}>
           Ctrl+клік — кілька, Shift+клік — діапазон, Delete — видалити
         </Typography>

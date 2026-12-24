@@ -153,7 +153,8 @@ export function LibraryPanel({ roots, refreshKey, active, onFilter, onPeopleRena
       >
         {tabs.map((t, i) => (
           <Tab key={i} icon={t.icon} iconPosition="start" label={t.label}
-            sx={{ minHeight: 40, fontSize: '0.75rem', py: 0 }} />
+            // A phone has no room for the pictures: the last name would be cut off.
+            sx={{ minHeight: 40, fontSize: '0.75rem', py: 0, '& .MuiTab-iconWrapper': { display: { xs: 'none', sm: 'block' } } }} />
         ))}
       </Tabs>
 
@@ -177,7 +178,7 @@ export function LibraryPanel({ roots, refreshKey, active, onFilter, onPeopleRena
         </Box>
       )}
 
-      <Box sx={{ flex: 1, overflowY: 'auto', p: 1.5 }}>
+      <Box className="mt-scroll" sx={{ flex: 1, overflowY: 'auto', p: 1.5 }}>
         {loading ? (
           <Box sx={tileGrid}>
             {Array.from({ length: 12 }).map((_, i) => (

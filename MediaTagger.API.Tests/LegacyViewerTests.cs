@@ -54,7 +54,8 @@ public sealed class LegacyViewerTests : IAsyncLifetime
             new FaceRecognitionService(_world.Files, _faces, indexer, _world.Tags), _faces,
             new PlaceSuggestionService(_world.Files, _world.Tags),
             new MediaRename(_world.Tags, _faces, _world.Exif, new ExifService(), settings, _world.Files),
-            new TestTrash(_world.Tags, _world.Files, _deleted), _video, NullLogger<LegacyViewer>.Instance));
+            new TestTrash(_world.Tags, _world.Files, _deleted), _video,
+            new MediaUpload(new ExifService(), _world.Tags, _world.Files), NullLogger<LegacyViewer>.Instance));
         _app = builder.Build();
         LegacyViewer.Use(_app, port, Key, new byte[] { 1, 2, 3 });
         _app.MapGet("/api/settings", () => "the API");
@@ -185,6 +186,142 @@ public sealed class LegacyViewerTests : IAsyncLifetime
             Assert.Equal("image/jpeg", picture.Content.Headers.ContentType?.MediaType);
             Assert.NotEmpty(await picture.Content.ReadAsByteArrayAsync());
         }
+    }
+
+    /// <summary>Asks as a device whose screen has that many pixels on its longer side.</summary>
+    private async Task<HttpResponseMessage> On(int screen, string url, string? encoding = null)
+    {
+        // The handler adds the cookies it keeps to the ones given here.
+        var request = new HttpRequestMessage(HttpMethod.Get, url);
+        request.Headers.Add("Cookie", $"mediatagger_screen={screen}");
+        if (encoding != null) request.Headers.Add("Accept-Encoding", encoding);
+        return await _http.SendAsync(request);
+    }
+
+    [Theory]
+    [InlineData(960, 960, true)]
+    [InlineData(1024, 1136, true)]
+    [InlineData(1136, 1136, true)]
+    [InlineData(1334, 1600, false)]
+    [InlineData(0, 1600, false)]
+    public async Task Pictures_come_in_the_size_of_the_screen(int screen, int expected, bool small)
+    {
+        await SignIn(Key);
+        Photo("a", "IMG_20200101_100000.jpg", 2000, 1500);
+        Photo("a", "IMG_20200102_100000.jpg", 2000, 1500);
+        async Task<(uint Width, uint Height)> SizeOf(string url)
+        {
+            using var picture = new MagickImage(await _http.GetByteArrayAsync(url));
+            return (picture.Width, picture.Height);
+        }
+        var list = await (await On(screen, "/list")).Content.ReadAsStringAsync();
+        var tile = Links(list, "/img?")[0];
+        Assert.Equal(small ? (160u, 160u) : (240u, 180u), await SizeOf(tile));
+        Assert.Equal(small, !list.Contains("width:133.33%"));
+
+        var view = await (await On(screen, Links(list, "/view?")[0])).Content.ReadAsStringAsync();
+        var pictures = Links(view, "/img?");
+        // The photo and the one behind the arrow, which is fetched ahead and has to be the same file.
+        Assert.Equal(2, pictures.Count);
+        foreach (var url in pictures) Assert.Equal((uint)expected, (await SizeOf(url)).Width);
+        // What is saved by hand and zoomed into stays large.
+        Assert.Equal(small, view.Contains("data-full=\"") && view.Contains("size=1600"));
+        Assert.Equal(small, view.Contains("value=\"save\""));
+    }
+
+    [Fact]
+    public async Task The_middle_of_the_picture_is_what_a_square_tile_shows()
+    {
+        await SignIn(Key);
+        var path = Path.Combine(_world.Library, "wide.png");
+        using (var image = new MagickImage(MagickColors.Red, 900, 300))
+        {
+            using var middle = new MagickImage(MagickColors.Blue, 300, 300);
+            image.Composite(middle, 300, 0, CompositeOperator.Over);
+            image.Write(path);
+        }
+        using var tile = new MagickImage(await _http.GetByteArrayAsync($"/img?size=160&f={Uri.EscapeDataString(path)}"));
+        Assert.Equal((160u, 160u), (tile.Width, tile.Height));
+        foreach (var x in new[] { 8, 80, 152 })
+        {
+            var color = tile.GetPixels().GetPixel(x, 80).ToColor()!.ToByteArray();
+            Assert.True(color[2] > 200 && color[0] < 60, $"at {x}: {string.Join(",", color)}");
+        }
+    }
+
+    [Fact]
+    public async Task A_copy_to_save_leads_back_to_the_photo_and_nowhere_else()
+    {
+        await SignIn(Key);
+        var photo = Photo("a", "one.jpg", 40, 30);
+        var page = await (await Post("/picked", ("f", photo), ("do", "save"), ("back", "/view?f=x"))).Content.ReadAsStringAsync();
+        Assert.Contains("href=\"/view?f=x\"", page);
+        Assert.Contains("size=1600", page);
+        Assert.DoesNotContain("evil", await (await Post("/picked", ("f", photo), ("do", "save"), ("back", "//evil.example"))).Content.ReadAsStringAsync());
+    }
+
+    [Fact]
+    public async Task Pages_are_compressed_unless_they_hold_a_video_address()
+    {
+        await SignIn(Key);
+        Photo("a", "one.jpg", 40, 30);
+        var plain = await _http.GetStringAsync("/list?q=one");
+        var zipped = await On(0, "/list?q=one", "gzip, deflate");
+        Assert.Equal("gzip", Assert.Single(zipped.Content.Headers.ContentEncoding));
+        using var unzipped = new StreamReader(new GZipStream(await zipped.Content.ReadAsStreamAsync(), CompressionMode.Decompress));
+        static string Untokened(string html) => Regex.Replace(html, "name=\"token\" value=\"[^\"]+", "");
+        Assert.Equal(Untokened(plain), Untokened(await unzipped.ReadToEndAsync()));
+        Assert.Equal("gzip", Assert.Single((await On(0, "/viewer.js", "gzip")).Content.Headers.ContentEncoding));
+        Assert.Empty((await On(0, "/list?q=one")).Content.Headers.ContentEncoding);
+
+        _world.Folder("v", new[] { ("clip.mov", new FileTags()) });
+        var video = await On(0, "/view?f=" + Uri.EscapeDataString(Path.Combine(_world.Library, "v", "clip.mov")), "gzip");
+        Assert.Empty(video.Content.Headers.ContentEncoding);
+        Assert.Contains("&amp;s=", await video.Content.ReadAsStringAsync());
+    }
+
+    [Fact]
+    public async Task Every_page_has_a_token_of_its_own_and_only_a_signed_one_is_taken()
+    {
+        await SignIn(Key);
+        var photo = Photo("a", "one.jpg", 40, 30);
+        async Task<string> Fresh() => Regex.Match(await _http.GetStringAsync("/list"), "name=\"token\" value=\"([^\"]+)").Groups[1].Value;
+        var one = await Fresh();
+        var two = await Fresh();
+        Assert.NotEqual(one, two);
+        foreach (var bad in new[] { "", ".", "x", one[..^1], one.Split('.')[0] + "." + two.Split('.')[1], one.Split('.')[1] })
+            Assert.Equal(HttpStatusCode.Forbidden, (await _http.PostAsync("/tag", new FormUrlEncodedContent(new Dictionary<string, string>
+                { ["f"] = photo, ["kind"] = "notes", ["value"] = "x", ["token"] = bad }))).StatusCode);
+        Assert.Equal("", TagsOf(photo).Notes);
+        // An older page still works.
+        _token = one;
+        await Post("/tag", ("f", photo), ("kind", "notes"), ("value", "x"));
+        Assert.Equal("x", TagsOf(photo).Notes);
+    }
+
+    [Fact]
+    public async Task The_script_gets_only_what_goes_into_the_page()
+    {
+        await SignIn(Key);
+        var photo = Photo("a", "one.jpg", 40, 30);
+        var part = await _http.GetStringAsync($"/view?f={Uri.EscapeDataString(photo)}&part=1");
+        Assert.StartsWith("<form", part);
+        Assert.EndsWith("</form>", part);
+        Assert.Contains("id=\"media\"", part);
+        Assert.DoesNotContain("part=1", part);
+        part = await _http.GetStringAsync("/list?part=1");
+        Assert.StartsWith("<div id=\"less\">", part);
+        Assert.DoesNotContain("<script", part);
+    }
+
+    [Fact]
+    public async Task Covers_far_down_a_list_of_names_wait_for_the_script()
+    {
+        await SignIn(Key);
+        _world.Folder("l", Enumerable.Range(0, 20).Select(i => ($"p{i:00}.jpg", new FileTags { People = { $"Людина {i:00}" } })));
+        var page = await _http.GetStringAsync("/library?kind=people");
+        Assert.Equal(16, Regex.Matches(page, "background-image").Count);
+        Assert.Equal(4, Regex.Matches(page, "data-cover=\"/img").Count);
     }
 
     [Fact]
@@ -319,6 +456,71 @@ public sealed class LegacyViewerTests : IAsyncLifetime
             Assert.Equal("/", (await Post("/picked", ("f", photo), ("do", "favorite"), ("back", bad))).Headers.Location?.ToString());
     }
 
+    // ── From the device ──
+
+    /// <summary>Sends the form the way a browser does: the fields in order, then the files.</summary>
+    private async Task<HttpResponseMessage> SendFiles(string folder, (string Name, byte[] Bytes)[] files, params (string Name, string Value)[] fields)
+    {
+        var form = new MultipartFormDataContent();
+        foreach (var (name, value) in fields.Prepend(("p", folder))) form.Add(new StringContent(value), name);
+        foreach (var (name, bytes) in files) form.Add(new ByteArrayContent(bytes), "\"file\"", $"\"{name}\"");
+        return await _http.PostAsync("/upload", form);
+    }
+
+    private async Task<string> TokenOf(string folder)
+    {
+        var page = await _http.GetStringAsync(Assert.Single(Links(await _http.GetStringAsync("/list?p=" + Uri.EscapeDataString(folder)), "/upload")));
+        Assert.Contains("multipart/form-data", page);
+        return Regex.Match(page, "name=\"token\" value=\"([^\"]+)").Groups[1].Value;
+    }
+
+    [Fact]
+    public async Task Photos_from_the_device_land_in_the_folder_they_were_sent_to()
+    {
+        await SignIn(Key);
+        var folder = Path.GetDirectoryName(Photo("trip", "old.jpg", 40, 30))!;
+        var token = await TokenOf(folder);
+        // As an old iPhone sends them: every one is image.jpg.
+        var first = UploadTests.Shot("2013:05:24 18:30:00", MagickColors.Red);
+        var second = UploadTests.Shot("2013:05:24 18:30:20", MagickColors.Blue);
+
+        var done = await SendFiles(folder, new[] { ("image.jpg", first), ("image.jpg", second), ("x.txt", new byte[] { 1 }) },
+            ("token", token), ("bydate", "1"));
+        Assert.Equal(HttpStatusCode.OK, done.StatusCode);
+        Assert.Contains("Додано: 2", await done.Content.ReadAsStringAsync());
+        Assert.Equal(first, File.ReadAllBytes(Path.Combine(folder, "2013_05_24_18_30_image.jpg")));
+        Assert.Equal(second, File.ReadAllBytes(Path.Combine(folder, "2013_05_24_18_30_image (2).jpg")));
+        Assert.Equal(3, Directory.GetFiles(folder).Length);
+        Assert.Contains("24 травня 2013", await _http.GetStringAsync("/list?p=" + Uri.EscapeDataString(folder)));
+
+        // The script sends one at a time and reads a word back.
+        async Task<string> One(byte[] bytes, string name, params (string, string)[] more) =>
+            await (await SendFiles(folder, new[] { (name, bytes) }, more.Concat(new[] { ("token", token), ("script", "1") }).ToArray())).Content.ReadAsStringAsync();
+        Assert.Equal("existed", await One(first, "image.jpg", ("bydate", "1")));
+        Assert.Equal("added", await One(first, "image.jpg"));
+        Assert.Equal("undated", await One(UploadTests.Shot(null), "shot.jpg", ("bydate", "1")));
+        Assert.Equal("refused", await One(new byte[] { 1 }, "_tags.json"));
+        Assert.Contains("Нічого не вибрано", await (await SendFiles(folder, new[] { ("", Array.Empty<byte>()) }, ("token", token))).Content.ReadAsStringAsync());
+    }
+
+    [Fact]
+    public async Task Files_are_taken_only_with_the_key_the_token_and_a_library_folder()
+    {
+        var folder = Path.GetDirectoryName(Photo("trip", "old.jpg", 40, 30))!;
+        var file = new[] { ("new.jpg", UploadTests.Shot(null)) };
+        Assert.Equal(HttpStatusCode.Unauthorized, (await SendFiles(folder, file)).StatusCode);
+        await SignIn(Key);
+        var token = await TokenOf(folder);
+        Assert.Equal(HttpStatusCode.Forbidden, (await SendFiles(folder, file)).StatusCode);
+        Assert.Equal(HttpStatusCode.Forbidden, (await SendFiles(folder, file, ("token", "x"))).StatusCode);
+        var outside = Path.GetDirectoryName(_world.Library)!;
+        Assert.Equal(HttpStatusCode.NotFound, (await SendFiles(outside, file, ("token", token))).StatusCode);
+        Assert.Equal(HttpStatusCode.NotFound, (await _http.GetAsync("/upload?p=" + Uri.EscapeDataString(outside))).StatusCode);
+        Assert.Equal(HttpStatusCode.BadRequest, (await _http.PostAsync("/upload", new StringContent("x"))).StatusCode);
+        Assert.Single(Directory.GetFiles(folder));
+        Assert.False(File.Exists(Path.Combine(outside, "new.jpg")));
+    }
+
     [Fact]
     public async Task One_field_changes_and_the_rest_stays()
     {
@@ -373,6 +575,12 @@ public sealed class LegacyViewerTests : IAsyncLifetime
         await Post("/picked", ("f", one), ("f", two), ("do", "add"), ("kind", "people"), ("new", "Олег"));
         Assert.Equal("Олег", Assert.Single(TagsOf(one).People));
         Assert.Equal("Олег", Assert.Single(TagsOf(two).People));
+
+        await Post("/picked", ("f", one), ("do", "add"), ("kind", "groups"), ("new", "Друзі, Робота"));
+        Assert.Contains("name=\"ungroup\" value=\"Друзі\"", await (await Post("/picked", ("f", one), ("f", two))).Content.ReadAsStringAsync());
+        Assert.Equal("/list", (await Post("/picked", ("f", one), ("f", two), ("ungroup", "Друзі"), ("back", "/list"))).Headers.Location?.ToString());
+        Assert.Equal("Робота", Assert.Single(TagsOf(one).Groups));
+        Assert.DoesNotContain("ungroup", await (await Post("/picked", ("f", two))).Content.ReadAsStringAsync());
 
         // A name taken there stays where it was; the other one goes with its tags.
         var b = Path.Combine(_world.Library, "b");

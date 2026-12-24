@@ -230,7 +230,7 @@ function GroupList({ groups, ...rest }: {
     overscan: OVERSCAN_GROUPS
   })
   return (
-    <Box ref={setScroller} sx={{ flex: 1, minHeight: 0, overflowY: 'auto', px: { xs: 1, sm: 2 }, pt: 1.5 }}>
+    <Box className="mt-scroll" ref={setScroller} sx={{ flex: 1, minHeight: 0, overflowY: 'auto', px: { xs: 1, sm: 2 }, pt: 1.5 }}>
       <div style={{ height: virtualizer.getTotalSize(), position: 'relative' }}>
         {virtualizer.getVirtualItems().map(row => {
           const group = groups[row.index]
@@ -357,7 +357,7 @@ export function DuplicatesPanel({
 
   return (
     <Box sx={{ display: 'flex', flexDirection: 'column', height: '100%', minHeight: 0 }}>
-      <Box sx={{ px: 2, py: 1.5, borderBottom: '1px solid', borderColor: 'divider' }}>
+      <Box className="mt-bar" sx={{ px: 2, py: 1.5, borderBottom: '1px solid', borderColor: 'divider' }}>
         {searching ? <ScanProgress status={status!} onStop={stop} /> : (
           <Box sx={{ display: 'flex', alignItems: 'center', gap: 1 }}>
             <FileCopyIcon fontSize="small" sx={{ color: 'text.secondary' }} />

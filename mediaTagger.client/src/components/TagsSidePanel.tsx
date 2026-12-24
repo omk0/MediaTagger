@@ -1,7 +1,7 @@
 import React, { useState, useEffect, useCallback, useRef } from 'react'
 import {
   Drawer, Box, Typography, TextField,
-  IconButton, Divider, Button, Stack, Tooltip
+  IconButton, Divider, Button, Chip, Stack, Tooltip
 } from '@mui/material'
 import CloseIcon from '@mui/icons-material/Close'
 import SaveIcon from '@mui/icons-material/Save'
@@ -32,7 +32,7 @@ import { usePhoneLayout } from '../hooks/usePhoneLayout'
 import { noteTagsUsed } from '../hooks/useTagOrder'
 import { addedTags } from '../utils/tagOrder'
 import { lacksCoordinates } from '../utils/placeSource'
-import { TagWrite, mergeNames, regroup } from '../utils/tagWrites'
+import { GroupChange, TagWrite, groupsOn, mergeNames, regroup } from '../utils/tagWrites'
 import { tagWrites } from '../utils/tagWriteQueue'
 
 // Long enough that adding three tags in a row is one write, short enough that
@@ -43,7 +43,7 @@ const TEXT_AUTOSAVE_DELAY_MS = 1500
 // How many thumbnails the bulk header shows before collapsing into a count.
 const BULK_PREVIEW_COUNT = 5
 
-const PANEL_WIDTH = 340
+export const PANEL_WIDTH = 340
 /** Tallest preview in the panel: a portrait photo must leave room for the fields below it. */
 const PREVIEW_MAX_HEIGHT = 'min(320px, 40vh)'
 
@@ -93,6 +93,11 @@ interface Props {
    * the other tags. Left out where the API does not keep the mark.
    */
   onFavorite?: (filePaths: string[], favorite: boolean) => void
+  /**
+   * Fired after a group was taken off the selection, or put back, so the grid can catch up.
+   * Left out where the API cannot take one off.
+   */
+  onRegrouped?: (change: GroupChange) => void
   /**
    * People copied from one photo, to paste onto the next ones. Kept by the app, so the
    * panel beside the gallery and the one in the viewer share them.
@@ -194,13 +199,13 @@ function PanelFrame({ docked, open, phone, onClose, children }: {
   if (docked) {
     if (!open) return null
     return (
-      <Box sx={{ ...frame, width: phone ? '100%' : PANEL_WIDTH, flexShrink: 0, overflowY: 'auto' }}>
+      <Box className="mt-panel" sx={{ ...frame, width: phone ? '100%' : PANEL_WIDTH, flexShrink: 0, overflowY: 'auto' }}>
         {children}
       </Box>
     )
   }
   return (
-    <Drawer anchor="right" open={open} onClose={onClose} variant="persistent"
+    <Drawer anchor="right" open={open} onClose={onClose} variant="persistent" PaperProps={{ className: 'mt-panel' }}
       sx={{ '& .MuiDrawer-paper': { ...frame, width: phone ? '100%' : PANEL_WIDTH } }}>
       {children}
     </Drawer>
@@ -209,7 +214,7 @@ function PanelFrame({ docked, open, phone, onClose, children }: {
 
 export function TagsSidePanel({
   selection, docked = false, open = selection.length > 0, onClose, onSaved, onAutoSaved, allTags, roots,
-  defaultPhotographer, onDelete, onMove, onView, onFavorite, copiedPeople, onCopyPeople
+  defaultPhotographer, onDelete, onMove, onView, onFavorite, onRegrouped, copiedPeople, onCopyPeople
 }: Props) {
   const file = selection.length === 1 ? selection[0] : null
   const bulk = selection.length > 1
@@ -248,6 +253,8 @@ export function TagsSidePanel({
   const [bulkPlace, setBulkPlace] = useState('')
   const [bulkPhotographer, setBulkPhotographer] = useState('')
   const [bulkResult, setBulkResult] = useState<string | null>(null)
+  // The group last taken off the selection and the files that had it, to put it back.
+  const [ungrouped, setUngrouped] = useState<{ name: string; paths: string[] } | null>(null)
   const autoSaveTimer = useRef<ReturnType<typeof setTimeout>>()
   // Holds a write that has been promised to the user but not yet sent.
   const pending = useRef<TagWrite | null>(null)
@@ -288,11 +295,36 @@ export function TagsSidePanel({
   useEffect(() => {
     setBulkPeople([]); setBulkGroups([]); setBulkAlbums([]); setBulkPlace(''); setBulkPhotographer('')
     setBulkResult(null)
+    setUngrouped(null)
   }, [selection.length, selection[0]?.filePath])
+
+  /** Takes a group off the files that have it, or puts it back on those it was taken off. */
+  const changeGroup = async (group: { name: string; paths: string[] }, on: boolean) => {
+    const { name, paths } = group
+    const byFile = Object.fromEntries(paths.map(path => [path, [name]]))
+    const change: GroupChange = on ? { added: byFile, removed: {} } : { added: {}, removed: byFile }
+    setSaving(true)
+    setUngrouped(null)
+    try {
+      await tagWrites.inOrder(async () => {
+        if (on) await mediaApi.bulkAddTags({ filePaths: paths, people: [], groups: [name], albums: [] })
+        else await mediaApi.removeGroups(paths, [name])
+        tagWrites.regrouped(change)
+      })
+      setBulkResult(on ? `«${name}» повернено: ${paths.length} фото` : `«${name}» прибрано: ${paths.length} фото`)
+      if (!on) setUngrouped(group)
+      onRegrouped?.(change)
+    } catch (e) {
+      setBulkResult(describeApiError(e, on ? 'Не вдалося повернути компанію' : 'Не вдалося прибрати компанію'))
+    } finally {
+      setSaving(false)
+    }
+  }
 
   const handleBulkApply = async () => {
     if (!bulk) return
     setSaving(true)
+    setUngrouped(null)
     try {
       const request: BulkTagsRequest = {
         filePaths: selection.map(f => f.filePath),
@@ -520,6 +552,9 @@ export function TagsSidePanel({
 
             <TagsField kind="groups" label="Компанії" placeholder="Сім'я, Друзі..." chipColor="secondary"
               options={allTags.groups} value={bulkGroups} onChange={setBulkGroups} />
+            {onRegrouped && (
+              <BulkGroups selection={selection} disabled={saving} onRemove={group => { void changeGroup(group, false) }} />
+            )}
 
             <TagsField kind="albums" label="Альбоми" placeholder="Літо 2023..." chipColor="info"
               options={allTags.albums} value={bulkAlbums} onChange={setBulkAlbums} />
@@ -542,6 +577,12 @@ export function TagsSidePanel({
               <Typography variant="caption" color="text.secondary"
                 sx={{ display: 'block', mb: 1, textAlign: 'center' }}>
                 {bulkResult}
+                {ungrouped && (
+                  <Button size="small" sx={{ ml: 1, py: 0, minWidth: 0, textTransform: 'none' }}
+                    onClick={() => { void changeGroup(ungrouped, true) }}>
+                    Повернути
+                  </Button>
+                )}
               </Typography>
             )}
             <Button
@@ -800,6 +841,31 @@ function BulkFavorites({ selection, onFavorite }: {
         onClick={() => onFavorite(selection.filter(f => f.tags.favorite).map(f => f.filePath), false)}>
         Прибрати
       </Button>
+    </Box>
+  )
+}
+
+/** The groups already on the selection. Taking one off is applied at once, like the favorites. */
+function BulkGroups({ selection, disabled, onRemove }: {
+  selection: MediaFile[]
+  disabled: boolean
+  onRemove: (group: { name: string; paths: string[] }) => void
+}) {
+  const groups = groupsOn(selection)
+  if (!groups.length) return null
+  return (
+    <Box sx={{ mt: -1 }}>
+      <Typography variant="caption" color="text.secondary">
+        Уже на вибраних — × прибирає компанію з фото
+      </Typography>
+      <Box sx={{ display: 'flex', flexWrap: 'wrap', gap: 0.5, mt: 0.5 }}>
+        {groups.map(group => (
+          <Chip key={group.name} size="small" color="secondary" variant="outlined" disabled={disabled}
+            label={group.paths.length === selection.length ? group.name : `${group.name} · ${group.paths.length} з ${selection.length}`}
+            onDelete={() => onRemove(group)}
+            deleteIcon={<CloseIcon titleAccess={`Прибрати «${group.name}» з ${group.paths.length} фото`} />} />
+        ))}
+      </Box>
     </Box>
   )
 }

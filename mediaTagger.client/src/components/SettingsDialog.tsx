@@ -1,8 +1,8 @@
-import { useEffect, useState } from 'react'
+import { Fragment, useEffect, useState } from 'react'
 import {
   Dialog, DialogTitle, DialogContent, DialogActions, Button, Typography,
   RadioGroup, FormControlLabel, Radio, Box, Slider, Switch, Divider, CircularProgress,
-  TextField, FormControl, InputLabel, Select, MenuItem
+  TextField, FormControl, InputLabel, Select, MenuItem, ToggleButton, ToggleButtonGroup
 } from '@mui/material'
 import {
   AppSettings, VideoFaceMode, FaceDeviceInfo, facesApi, settingsApi, FEATURES, FEATURE_UNSUPPORTED
@@ -11,6 +11,8 @@ import { useFeature } from '../useFeature'
 import { ServerConnect } from './ServerConnect'
 import { TagField } from './TagFields'
 import { usePhoneLayout } from '../hooks/usePhoneLayout'
+import { setLook, useLook } from '../hooks/useLook'
+import { LAYOUTS, LOOKS, Layout, Look } from '../utils/look'
 
 const VIDEO_MODES: { value: VideoFaceMode; label: string; hint: string }[] = [
   { value: 'Frames', label: 'Усе відео', hint: 'Кадр кожні ~2 с, до 16 на відео. Знаходить і тих, хто з\'являється посередині.' },
@@ -34,6 +36,7 @@ export function SettingsDialog({ open, settings, people, onChange, onClose, onOp
   const videoFaces = settings.videoFaces ?? 'Frames'
   // A long page of options; on a phone it gets the whole screen rather than a narrow card.
   const phone = usePhoneLayout()
+  const look = useLook()
   const [device, setDevice] = useState<FaceDeviceInfo | null>(null)
   const [checkingDevice, setCheckingDevice] = useState(false)
   // The slider moves freely; only where it is let go is saved, since each save restarts the scan.
@@ -102,6 +105,55 @@ export function SettingsDialog({ open, settings, people, onChange, onClose, onOp
     <Dialog open={open} onClose={onClose} maxWidth="xs" fullWidth fullScreen={phone}>
       <DialogTitle>Налаштування</DialogTitle>
       <DialogContent>
+        <Typography variant="subtitle2" gutterBottom>Вигляд</Typography>
+        <RadioGroup value={look.look} onChange={e => setLook({ look: e.target.value as Look })}>
+          {LOOKS.map((option, i) => (
+            <Fragment key={option.value}>
+            {option.family && option.family !== LOOKS[i - 1]?.family && (
+              <Typography variant="caption" color="text.secondary" sx={{ mt: 0.5, mb: 0.75 }}>{option.family}</Typography>
+            )}
+            <FormControlLabel value={option.value} control={<Radio size="small" />}
+              sx={{ alignItems: 'flex-start', mb: 1, '& .MuiRadio-root': { pt: 0.25 } }}
+              label={
+                <Box>
+                  <Typography variant="body2">{option.label}</Typography>
+                  <Typography variant="caption" color="text.secondary" display="block" lineHeight={1.4}>
+                    {option.hint}
+                  </Typography>
+                </Box>
+              } />
+            </Fragment>
+          ))}
+        </RadioGroup>
+        {/* The standard look has no light theme to switch from. */}
+        {look.look !== 'standard' && (
+          <Box sx={{ display: 'flex', flexDirection: 'column', alignItems: 'flex-start', gap: 0.75 }}>
+            <FormControlLabel
+              control={<Switch size="small" checked={look.system}
+                // Taken over by hand, the theme starts from what is on screen.
+                onChange={e => setLook({ system: e.target.checked, dark: look.dark })} />}
+              label={<Typography variant="body2">Тема як у системі</Typography>} />
+            <FormControlLabel disabled={look.system}
+              control={<Switch size="small" checked={look.dark} onChange={e => setLook({ dark: e.target.checked })} />}
+              label={<Typography variant="body2">Темна тема</Typography>} />
+          </Box>
+        )}
+        <Typography variant="body2" sx={{ mt: 1, mb: 0.5 }}>Розташування</Typography>
+        <ToggleButtonGroup size="small" exclusive fullWidth value={look.layout} aria-label="Розташування"
+          onChange={(_, layout: Layout | null) => { if (layout) setLook({ layout }) }}>
+          {LAYOUTS.map(option => (
+            <ToggleButton key={option.value} value={option.value} sx={{ textTransform: 'none' }}>{option.label}</ToggleButton>
+          ))}
+        </ToggleButtonGroup>
+        <Typography variant="caption" color="text.secondary" display="block" lineHeight={1.4} sx={{ mt: 0.5 }}>
+          {LAYOUTS.find(option => option.value === look.layout)?.hint}
+        </Typography>
+        <Typography variant="caption" color="text.secondary" display="block" lineHeight={1.4} sx={{ mt: 1.5 }}>
+          Запам'ятовується на цьому пристрої: телефон і комп'ютер можуть виглядати по-різному.
+        </Typography>
+
+        <Divider sx={{ my: 2 }} />
+
         <Typography variant="subtitle2" gutterBottom>Сервер</Typography>
         <Box sx={{ mt: 1 }}>
           <ServerConnect />

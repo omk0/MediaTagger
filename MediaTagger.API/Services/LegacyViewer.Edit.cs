@@ -1,4 +1,5 @@
 using System.Globalization;
+using System.Security.Cryptography;
 using System.Text;
 using MediaTagger.API.Models;
 using Microsoft.AspNetCore.Http.Features;
@@ -35,7 +36,7 @@ public sealed partial class LegacyViewer
             await Message(ctx, 400, "Забагато файлів", "Виберіть менше й спробуйте ще раз.");
             return;
         }
-        if (!Same(form["token"], Token(ctx)))
+        if (!IsToken(ctx, form["token"]))
         {
             await Message(ctx, 403, "Сторінка застаріла", "Відкрийте її ще раз і повторіть.");
             return;
@@ -287,12 +288,16 @@ public sealed partial class LegacyViewer
         foreach (var file in files) fields.Append(Hidden("f", file));
 
         // A folder tapped on the way to where the photos should go.
-        var act = form["at"].Count > 0 ? "move" : form["do"].ToString();
+        var act = form["at"].Count > 0 ? "move" : form["ungroup"].Count > 0 ? "ungroup" : form["do"].ToString();
         var kind = form["kind"].ToString();
         switch (act)
         {
             case "favorite" or "unfavorite":
                 _tags.SetFavorite(files, act == "favorite");
+                ctx.Response.Redirect(back);
+                return;
+            case "ungroup":
+                _tags.RemoveGroups(files, form["ungroup"].OfType<string>().ToList());
                 ctx.Response.Redirect(back);
                 return;
             case "people" or "photographer" or "place" or "groups" or "albums":
@@ -336,7 +341,21 @@ public sealed partial class LegacyViewer
         page.Append("</ul><h2>Додати теги</h2><ul class=\"group\">");
         foreach (var (id, about) in Kinds)
             page.Append($"<li><button type=\"submit\" name=\"do\" value=\"{id}\">{about.Title}<i class=\"more\"></i></button></li>");
-        page.Append("</ul><p class=\"note\">Теги додаються до наявних. Місце й фотограф замінюють попередні.</p><ul class=\"group\">");
+        page.Append("</ul><p class=\"note\">Теги додаються до наявних. Місце й фотограф замінюють попередні.</p>");
+        var picked = files.ToHashSet(StoredPath.Comparer);
+        var groups = _files.Across(_scope.Roots()).Where(f => picked.Contains(f.FilePath))
+            .SelectMany(f => f.Tags.Groups.Select(g => g.Trim()).Where(g => g.Length > 0).Distinct(StringComparer.OrdinalIgnoreCase))
+            .GroupBy(g => g, StringComparer.OrdinalIgnoreCase)
+            .OrderByDescending(g => g.Count()).ThenBy(g => g.Key, StringComparer.CurrentCultureIgnoreCase).ToList();
+        if (groups.Count > 0)
+        {
+            page.Append("<h2>Прибрати компанію</h2><ul class=\"group\">");
+            foreach (var group in groups)
+                page.Append("<li><button type=\"submit\" name=\"ungroup\" value=\"").Append(E(group.Key)).Append("\">")
+                    .Append(E(group.Key)).Append(files.Count > 1 ? $" ({group.Count()})" : "").Append("</button></li>");
+            page.Append("</ul>");
+        }
+        page.Append("<ul class=\"group\">");
         Do(page, "save", "Зберегти копії…");
         Do(page, "move", "Перемістити…");
         Do(page, "delete", files.Count == 1 ? "Видалити…" : $"Видалити {files.Count}…", "danger");
@@ -412,7 +431,21 @@ public sealed partial class LegacyViewer
 
     private const string Done = "<button class=\"button right blue\" type=\"submit\">Готово</button>";
 
-    private static string Token(HttpContext ctx) => (string)ctx.Items["token"]!;
+    /// <summary>
+    /// A new one for every page. One that never changed could be guessed bit by bit from the
+    /// size of the compressed pages, by someone who can add text to them.
+    /// </summary>
+    private static string Token(HttpContext ctx)
+    {
+        var salt = Convert.ToHexString(RandomNumberGenerator.GetBytes(8));
+        return salt + "." + Sign((string)ctx.Items["secret"]!, "form:" + salt);
+    }
+
+    private static bool IsToken(HttpContext ctx, string? token)
+    {
+        var dot = token?.IndexOf('.') ?? -1;
+        return dot > 0 && Same(token![(dot + 1)..], Sign((string)ctx.Items["secret"]!, "form:" + token[..dot]));
+    }
 
     private static string Open(HttpContext ctx, string action) =>
         $"<form action=\"{action}\" method=\"post\">" + Hidden("token", Token(ctx));

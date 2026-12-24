@@ -1,27 +1,36 @@
-import React, { useState, useEffect, useCallback, useMemo } from 'react'
+import React, { useState, useEffect, useCallback, useMemo, useRef } from 'react'
 import {
-  Box, CssBaseline, ThemeProvider, createTheme, LinearProgress,
+  Box, CssBaseline, ThemeProvider, LinearProgress,
   Typography, Tabs, Tab, Divider, Button, TextField,
-  Menu, MenuItem, Tooltip, IconButton, Chip, Drawer, Snackbar, Portal, useMediaQuery
+  Menu, MenuItem, Tooltip, IconButton, Drawer, Snackbar, Portal, useMediaQuery
 } from '@mui/material'
 import MenuIcon from '@mui/icons-material/Menu'
 import FolderIcon from '@mui/icons-material/Folder'
+import CreateNewFolderOutlinedIcon from '@mui/icons-material/CreateNewFolderOutlined'
 import FolderOpenIcon from '@mui/icons-material/FolderOpen'
 import MapIcon from '@mui/icons-material/Map'
+import MapOutlinedIcon from '@mui/icons-material/MapOutlined'
 import PhotoLibraryIcon from '@mui/icons-material/PhotoLibrary'
-import BookmarkIcon from '@mui/icons-material/Bookmark'
-import BookmarkBorderIcon from '@mui/icons-material/BookmarkBorder'
+import PhotoLibraryOutlinedIcon from '@mui/icons-material/PhotoLibraryOutlined'
 import HistoryIcon from '@mui/icons-material/History'
-import CollectionsIcon from '@mui/icons-material/Collections'
+import PhotoAlbumIcon from '@mui/icons-material/PhotoAlbum'
+import PhotoAlbumOutlinedIcon from '@mui/icons-material/PhotoAlbumOutlined'
 import FaceIcon from '@mui/icons-material/Face'
+import FaceOutlinedIcon from '@mui/icons-material/FaceOutlined'
 import AddLocationAltIcon from '@mui/icons-material/AddLocationAlt'
+import AddLocationAltOutlinedIcon from '@mui/icons-material/AddLocationAltOutlined'
 import AutoAwesomeIcon from '@mui/icons-material/AutoAwesome'
+import AutoAwesomeOutlinedIcon from '@mui/icons-material/AutoAwesomeOutlined'
 import FileCopyIcon from '@mui/icons-material/FileCopy'
+import FileCopyOutlinedIcon from '@mui/icons-material/FileCopyOutlined'
 import SettingsIcon from '@mui/icons-material/Settings'
+import SettingsOutlinedIcon from '@mui/icons-material/SettingsOutlined'
+import AddPhotoAlternateIcon from '@mui/icons-material/AddPhotoAlternate'
 import LockIcon from '@mui/icons-material/Lock'
-import { FolderTreeNode } from './components/FolderTree'
+import { FolderRow, FolderTreeNode } from './components/FolderTree'
 import { MediaGallery } from './components/MediaGallery'
-import { TagsSidePanel } from './components/TagsSidePanel'
+import { PANEL_WIDTH, TagsSidePanel } from './components/TagsSidePanel'
+import { GlassLens } from './components/GlassLens'
 import { SearchBar } from './components/SearchBar'
 import { MapView } from './components/MapView'
 import { LibraryPanel } from './components/LibraryPanel'
@@ -29,6 +38,7 @@ import { LightboxViewer } from './components/LightboxViewer'
 import { DeleteFilesDialog } from './components/DeleteFilesDialog'
 import { RenameDialog, RenameTarget } from './components/RenameDialog'
 import { MoveDialog, MoveTarget, SortFolderDialog } from './components/MoveDialog'
+import { UploadDialog } from './components/UploadDialog'
 import { FacesPanel } from './components/FacesPanel'
 import { PlacesPanel } from './components/PlacesPanel'
 import { RecapsPanel } from './components/RecapsPanel'
@@ -48,76 +58,46 @@ import { remoteHides } from './remoteUi'
 import { useFeature } from './useFeature'
 import { forgetPlaceSource, useNoteViewed, useRefreshedPlaceSource } from './hooks/usePlaceSource'
 import { describeApiError } from './utils/apiErrors'
+import {
+  folderKey, folderName, isInside, isListed, mergeListings, normalizeFolder, outerFolders, uniqueFolders
+} from './utils/library'
 import { GroupChange, regroup } from './utils/tagWrites'
 import { sortFiles, groupFiles, SortField, SortDir, GroupField } from './utils/mediaOrder'
 import { useElectron } from './hooks/useElectron'
+import { useLook, useMacLayout } from './hooks/useLook'
 import { notePersonRenamed, noteTagsUsed } from './hooks/useTagOrder'
+import { browserBarColor, hasCaption, hasOutlineIcons, hasViewList, isApple } from './utils/look'
+import { overlayContainer, themeFor } from './theme'
+import { TAB_BAR_HEIGHT } from './theme/shared'
 
-/**
- * Where dialogs, menus and tooltips are attached. A fullscreen photo shows only its
- * own element, so anything put on <body> then would sit unseen behind it — the
- * delete, rename and move dialogs the viewer opens included.
- */
-const overlayContainer = () => (document.fullscreenElement as HTMLElement | null) ?? document.body
-
-const darkTheme = createTheme({
-  palette: {
-    mode: 'dark',
-    primary: { main: '#2196f3' },
-    background: { default: '#0f0f0f', paper: '#1a1a1a' }
-  },
-  shape: { borderRadius: 8 },
-  typography: { fontFamily: '"Inter", "Roboto", sans-serif' },
-  components: {
-    MuiModal: { defaultProps: { container: overlayContainer } },
-    MuiPopover: { defaultProps: { container: overlayContainer } },
-    MuiPopper: { defaultProps: { container: overlayContainer } }
-  }
-})
-
-// The tabs along the top, in order. A phone has room for the icons only.
+// The tabs in order, along the top or, in the iOS looks, the bottom. On top a phone has
+// room for the icons only.
 const VIEWS = [
-  { label: 'Галерея', icon: <PhotoLibraryIcon fontSize="small" /> },
-  { label: 'Бібліотека', icon: <CollectionsIcon fontSize="small" /> },
-  { label: 'Мапа', icon: <MapIcon fontSize="small" /> },
-  { label: 'Обличчя', icon: <FaceIcon fontSize="small" /> },
-  { label: 'Місця', icon: <AddLocationAltIcon fontSize="small" /> },
-  { label: 'Спогади', icon: <AutoAwesomeIcon fontSize="small" /> }
+  { label: 'Галерея', icon: <PhotoLibraryIcon fontSize="small" />, outline: <PhotoLibraryOutlinedIcon fontSize="small" /> },
+  { label: 'Бібліотека', icon: <PhotoAlbumIcon fontSize="small" />, outline: <PhotoAlbumOutlinedIcon fontSize="small" /> },
+  { label: 'Мапа', icon: <MapIcon fontSize="small" />, outline: <MapOutlinedIcon fontSize="small" /> },
+  { label: 'Обличчя', icon: <FaceIcon fontSize="small" />, outline: <FaceOutlinedIcon fontSize="small" /> },
+  { label: 'Місця', icon: <AddLocationAltIcon fontSize="small" />, outline: <AddLocationAltOutlinedIcon fontSize="small" /> },
+  { label: 'Спогади', icon: <AutoAwesomeIcon fontSize="small" />, outline: <AutoAwesomeOutlinedIcon fontSize="small" /> }
 ]
 
 // Opened from the sidebar rather than a tab: it is for tidying up now and then, and a
 // phone's row of tabs has no room for a seventh.
 const DUPLICATES_VIEW = VIEWS.length
+const DUPLICATES = { label: 'Дублікати', icon: <FileCopyIcon fontSize="small" />, outline: <FileCopyOutlinedIcon fontSize="small" /> }
 
 const MAX_RECENT = 8
 const NO_FILES: MediaFile[] = []
 // Often enough to look live, rare enough to stay out of the scan's way.
 const SCAN_POLL_MS = 300
 
-/** Drops a trailing separator so the same folder is not stored two ways. */
-function normalizeFolder(path: string): string {
-  return path.replace(/[\\/]+$/, '')
-}
-
-/**
- * Windows treats paths case-insensitively and ignores a trailing separator, so one
- * folder can arrive as several different strings — the picker returns the on-disk
- * casing, while a remembered entry may have another. Compared raw, reopening a
- * folder appended a second copy instead of moving the existing one to the front.
- */
-function folderKey(path: string): string {
-  return normalizeFolder(path).replace(/\//g, '\\').toLowerCase()
-}
-
-function isInFolder(path: string, folder: string): boolean {
-  const key = folderKey(path)
-  return key === folderKey(folder) || key.startsWith(folderKey(folder) + '\\')
-}
-
-function findFolder(node: FolderNode | null, path: string): FolderNode | undefined {
-  if (!node || folderKey(node.path) === folderKey(path)) return node ?? undefined
-  for (const child of node.children) {
-    const found = findFolder(child, path)
+/** The folder as the trees of the library have it. */
+function findFolder(nodes: (FolderNode | null | undefined)[], path: string): FolderNode | undefined {
+  for (const node of nodes) {
+    // Only the branch that leads there; a library has thousands of folders.
+    if (!node || !isInside(path, node.path)) continue
+    if (folderKey(node.path) === folderKey(path)) return node
+    const found = findFolder(node.children, path)
     if (found) return found
   }
   return undefined
@@ -171,7 +151,7 @@ function SidebarFrame({ docked, open, onClose, children }: {
 }) {
   if (docked) {
     return (
-      <Box sx={{
+      <Box className="mt-sidebar" sx={{
         width: 240, flexShrink: 0, bgcolor: 'background.paper',
         borderRight: '1px solid', borderColor: 'divider',
         display: 'flex', flexDirection: 'column'
@@ -184,18 +164,19 @@ function SidebarFrame({ docked, open, onClose, children }: {
     // Kept mounted so the folder tree remembers what was expanded between openings.
     // No elevation tint: the same colour as the docked sidebar.
     <Drawer open={open} onClose={onClose} ModalProps={{ keepMounted: true }}
-      PaperProps={{ sx: { width: 280, maxWidth: '85vw', backgroundImage: 'none' } }}>
+      PaperProps={{ className: 'mt-sidebar', sx: { width: 280, maxWidth: '85vw', backgroundImage: 'none' } }}>
       {children}
     </Drawer>
   )
 }
 
 export default function App() {
-  const { selectFolder } = useElectron()
+  const { selectFolder: pickFolder } = useElectron()
   const [settings, setSettings] = useState<AppSettings>({ defaultFolder: '', recentFolders: [], libraryFolders: [] })
-  const [rootPath, setRootPath] = useState('')
   const [pathDraft, setPathDraft] = useState('')
-  const [folderTree, setFolderTree] = useState<FolderNode | null>(null)
+  // By folderKey. A library folder that is not there has null: its drive may not be plugged in today.
+  const [folderTrees, setFolderTrees] = useState<Record<string, FolderNode | null>>({})
+  // Empty is the whole library: the photos of every folder in it as one gallery.
   const [currentFolder, setCurrentFolder] = useState('')
   const [files, setFiles] = useState<MediaFile[]>([])
   const [selectedPaths, setSelectedPaths] = useState<string[]>([])
@@ -214,15 +195,30 @@ export default function App() {
   // A file the gallery should scroll to and point out once it is listed.
   const [reveal, setReveal] = useState<{ path: string; at: number } | null>(null)
   const [recentAnchor, setRecentAnchor] = useState<null | HTMLElement>(null)
+  const [uploadAnchor, setUploadAnchor] = useState<null | HTMLElement>(null)
   const [settingsOpen, setSettingsOpen] = useState(false)
   const [renameTarget, setRenameTarget] = useState<RenameTarget | null>(null)
   const [moveTarget, setMoveTarget] = useState<MoveTarget | null>(null)
   const [sortFolder, setSortFolder] = useState<{ path: string; name: string } | null>(null)
   const [rulesOpen, setRulesOpen] = useState(false)
+  // The folder photos from this device are being added to.
+  const [uploadFolder, setUploadFolder] = useState<string | null>(null)
   // Below md the sidebar is a drawer, open only while a folder is being picked.
   // App sets up the theme itself, so it reads the breakpoints from it directly.
-  const compact = useMediaQuery(darkTheme.breakpoints.down('md'), { noSsr: true })
-  const phone = useMediaQuery(darkTheme.breakpoints.down('sm'), { noSsr: true })
+  const look = useLook()
+  const ios = isApple(look.look)
+  const mac = useMacLayout()
+  // The views are a list in the sidebar, and the bar over the page has its title instead of the tabs.
+  const listed = hasViewList(look.look)
+  const side = mac || listed
+  const outlined = hasOutlineIcons(look.look)
+  // The bars of iOS 26 float over the page instead of taking a strip of it.
+  const floating = look.look === 'ios26' && !mac
+  const theme = themeFor(look, mac)
+  // The mobile layout keeps it a drawer in a window of any width.
+  const narrow = useMediaQuery(theme.breakpoints.down('md'), { noSsr: true })
+  const compact = narrow || look.layout === 'mobile'
+  const phone = useMediaQuery(theme.breakpoints.down('sm'), { noSsr: true })
   const [navOpen, setNavOpen] = useState(false)
   // Browsing a folder includes everything below it unless the user says otherwise.
   const [recursive, setRecursive] = useState(true)
@@ -244,6 +240,8 @@ export default function App() {
   // would drop it and answer a favorites search with every file.
   const favorites = useFeature(FEATURES.favorites) === true
   const duplicates = useFeature(FEATURES.duplicates) === true
+  const canUpload = useFeature(FEATURES.upload) === true
+  const canUngroup = useFeature(FEATURES.removeGroups) === true
   const secretFolders = useFeature(FEATURES.secretFolders) === true
   const [makeSecret, setMakeSecret] = useState<FolderNode | null>(null)
   const [unlocking, setUnlocking] = useState<FolderNode | null>(null)
@@ -253,6 +251,10 @@ export default function App() {
   const [favoriteError, setFavoriteError] = useState('')
   // People copied in a tags panel, to paste onto the next photos: beside the gallery or in the viewer.
   const [copiedPeople, setCopiedPeople] = useState<string[]>([])
+
+  useEffect(() => {
+    document.querySelector('meta[name="theme-color"]')?.setAttribute('content', browserBarColor(look))
+  }, [look])
 
   // Only poll while a load is in flight. The first scan of a large library reads
   // metadata from every file and takes seconds; cached ones finish before the first
@@ -295,22 +297,18 @@ export default function App() {
     () => (groupBy === 'none' ? sorted : groups.flatMap(g => g.files)),
     [sorted, groups, groupBy]
   )
+  const libraryFolders = useMemo(() => settings.libraryFolders ?? [], [settings.libraryFolders])
+  // The server turns down a request that names a folder it cannot find, so one drive left
+  // unplugged would take the search, the map and the tags of all the others with it.
   const libraryRoots = useMemo(
-    () => (settings.libraryFolders?.length ? settings.libraryFolders : (rootPath ? [rootPath] : [])),
-    [settings.libraryFolders, rootPath]
-  )
-  // A subfolder is one place. Standing on a library root shows every library folder.
-  const mapRoots = useMemo(() => {
-    if (!libraryRoots.length) return []
-    if (!currentFolder || libraryRoots.some(folder => folderKey(folder) === folderKey(currentFolder)))
-      return libraryRoots
-    return [currentFolder]
-  }, [libraryRoots, currentFolder])
+    () => libraryFolders.filter(folder => folderTrees[folderKey(folder)] !== null),
+    [libraryFolders, folderTrees])
+  const mapRoots = useMemo(() => (currentFolder ? [currentFolder] : libraryRoots), [libraryRoots, currentFolder])
 
   const secretFolder = useMemo(() => {
-    const node = findFolder(folderTree, currentFolder)
+    const node = currentFolder ? findFolder(Object.values(folderTrees), currentFolder) : undefined
     return node?.secret ? node : null
-  }, [folderTree, currentFolder])
+  }, [folderTrees, currentFolder])
   // Leaving the folder in any way locks it, and so does hiding the window.
   const secretOnScreen = tab === 0 && !isSearching ? secretFolder?.path : undefined
   const secretKey = unlocked && unlocked.path === secretOnScreen ? unlocked.key : null
@@ -353,28 +351,12 @@ export default function App() {
   useEffect(() => {
     if (access !== 'ready') return
     settingsApi.get().then(async res => {
-      let s = res.data
-      const saved = (s.libraryFolders ?? []).filter(Boolean)
-      const folders = saved.length ? saved : [s.defaultFolder].filter(Boolean)
-      if (!saved.length && folders.length) {
-        s = { ...s, libraryFolders: folders }
-        settingsApi.save(s).catch(() => {})
-      }
-      setSettings(s)
-      // Prefer the pinned folder, then the others. Each is checked first: a library
-      // on an external drive may simply not be plugged in today.
-      const candidates = [s.defaultFolder, ...folders].filter(Boolean)
-      const seen = new Set<string>()
-      for (const candidate of candidates) {
-        const key = folderKey(candidate)
-        if (seen.has(key)) continue
-        seen.add(key)
-        const reachable = await mediaApi.folderExists(candidate)
-          .then(r => r.data)
-          // If the probe itself fails, trying the folder beats opening nothing.
-          .catch(() => true)
-        if (reachable) { openFolder(candidate, s); return }
-      }
+      const saved = res.data
+      const folders = uniqueFolders(saved.libraryFolders?.length ? saved.libraryFolders : [saved.defaultFolder])
+      const next = { ...saved, libraryFolders: folders }
+      if (folders.length && !saved.libraryFolders?.length) await saveSettings(next)
+      else setSettings(next)
+      await openLibrary(folders)
     }).catch(() => {})
   }, [access])
 
@@ -409,24 +391,67 @@ export default function App() {
     return { ...current, recentFolders: recent.slice(0, MAX_RECENT) }
   }, [])
 
-  const loadFolderTree = useCallback(async (path: string) => {
-    const res = await mediaApi.getFolderTree(path)
-    setFolderTree(res.data)
+  /** Answers with the library folders that are there, and reads their trees without waiting for them. */
+  const loadFolderTrees = useCallback(async (folders: string[]) => {
+    const there = await Promise.all(folders.map(folder =>
+      // If the probe itself fails, trying the folder beats giving it up.
+      mediaApi.folderExists(folder).then(r => r.data).catch(() => true)))
+    // A tree read before stays on screen until the new one comes.
+    setFolderTrees(prev => {
+      const next: Record<string, FolderNode | null> = {}
+      folders.forEach((folder, i) => {
+        const key = folderKey(folder)
+        if (!there[i]) next[key] = null
+        else if (prev[key]) next[key] = prev[key]
+      })
+      return next
+    })
+    const roots = folders.filter((_, i) => there[i])
+    for (const folder of roots) {
+      mediaApi.getFolderTree(folder)
+        .then(r => r.data)
+        .catch((): FolderNode => ({ name: folderName(folder), path: folder, children: [] }))
+        .then(tree => setFolderTrees(prev => ({ ...prev, [folderKey(folder)]: tree })))
+    }
+    return roots
   }, [])
 
-  // withSubfolders is passed explicitly so a toggle can load with the new value
-  // without waiting for the state update to land.
-  const loadFiles = useCallback(async (folder: string, withSubfolders = recursive) => {
+  // The whole library takes longer to read than one folder. Whatever was asked for last is
+  // what the gallery shows, even when an earlier answer comes after it.
+  const listing = useRef(0)
+  const list = useCallback(async (read: () => Promise<MediaFile[]>) => {
+    const turn = ++listing.current
     setLoadingFiles(true)
-    setIsSearching(false)
     try {
-      const res = await mediaApi.getFiles(folder, withSubfolders)
-      setFiles(res.data)
-      setSelectedPaths([])
+      const found = await read()
+      if (turn === listing.current) setFiles(found)
+    } catch (e) {
+      // The files of the folder before would pass for this one's.
+      if (turn === listing.current) setFiles([])
+      throw e
     } finally {
-      setLoadingFiles(false)
+      if (turn === listing.current) setLoadingFiles(false)
     }
-  }, [recursive])
+  }, [])
+
+  // withSubfolders and roots are passed explicitly by who has just changed them, to load
+  // with the new value without waiting for the state update to land.
+  const loadFiles = useCallback(async (
+    folder: string,
+    { withSubfolders = recursive, roots = libraryRoots }: { withSubfolders?: boolean; roots?: string[] } = {}
+  ) => {
+    setIsSearching(false)
+    setSelectedPaths([])
+    await list(async () => {
+      if (folder) return (await mediaApi.getFiles(folder, withSubfolders)).data
+      const places = withSubfolders ? outerFolders(roots) : roots
+      const read = await Promise.allSettled(places.map(place => mediaApi.getFiles(place, withSubfolders)))
+      const failed = read.find(r => r.status === 'rejected')
+      // One folder that cannot be read does not hide the rest.
+      if (failed && read.every(r => r.status === 'rejected')) throw failed.reason
+      return mergeListings(read.map(r => (r.status === 'fulfilled' ? r.value.data : [])), roots)
+    })
+  }, [recursive, libraryRoots, list])
 
   const loadAllTags = useCallback(async (roots: string[]) => {
     if (!roots.length) { setAllTags({ people: [], groups: [], albums: [], places: [] }); return }
@@ -434,66 +459,70 @@ export default function App() {
     setAllTags(res.data)
   }, [])
 
-  const openFolder = useCallback(async (path: string, currentSettings?: AppSettings) => {
+  /** Shows the photos of the whole library, after its list of folders changed. */
+  const openLibrary = useCallback(async (folders: string[]) => {
+    setCurrentFolder('')
+    const roots = await loadFolderTrees(folders)
+    loadFiles('', { roots }).catch(() => {})
+    loadAllTags(roots).catch(() => {})
+    if (roots.length) facesApi.scan(roots).catch(() => {})
+  }, [loadFolderTrees, loadFiles, loadAllTags])
+
+  /** Shows one folder of the library, or with an empty path all of it. */
+  const showFolder = useCallback((path: string) => {
+    setCurrentFolder(path)
+    // What is typed there describes the search being left, not the folder.
+    if (isSearching) setSearchBarKey(k => k + 1)
+    loadFiles(path).catch(() => {})
+  }, [isSearching, loadFiles])
+
+  /** A folder that is in the library already is shown; a new one joins the photos of the others. */
+  const openFolder = async (path: string) => {
     const folder = normalizeFolder(path)
     if (!folder) return
-    const base = currentSettings ?? settings
-    // The folder on screen is already a root, even when it was never written into
-    // libraryFolders. Forgetting it here is what made a new path replace the old one,
-    // and then face suggestions were learned from the new folder alone.
-    const libraryFolders: string[] = []
-    const carry = currentSettings ? [] : [rootPath]
-    for (const item of [...(base.libraryFolders ?? []), ...carry, folder]) {
-      const normalized = normalizeFolder(item)
-      if (!normalized || libraryFolders.some(existing => folderKey(existing) === folderKey(normalized))) continue
-      libraryFolders.push(normalized)
-    }
-    const next = { ...base, libraryFolders }
-    // The API only serves folders that are in the library, so this one is saved before
-    // anything is read from it.
-    await saveSettings(addToRecent(folder, next))
-    setRootPath(folder)
-    setCurrentFolder(folder)
-    loadFolderTree(folder)
-    loadFiles(folder)
-    loadAllTags(libraryFolders)
-    facesApi.scan(libraryFolders).catch(() => {})
-  }, [settings, rootPath, addToRecent, saveSettings, loadFolderTree, loadFiles, loadAllTags])
-
-  const addRoot = (path: string) => openFolder(path)
-
-  const removeRoot = (folder: string) => {
-    const source = settings.libraryFolders?.length ? settings.libraryFolders : libraryRoots
-    const libraryFolders = source.filter(item => folderKey(item) !== folderKey(folder))
-    const updated = {
-      ...settings,
-      libraryFolders,
-      defaultFolder: folderKey(settings.defaultFolder) === folderKey(folder) ? (libraryFolders[0] ?? '') : settings.defaultFolder
-    }
-    saveSettings(updated)
-    if (folderKey(rootPath) !== folderKey(folder)) {
-      facesApi.scan(libraryFolders).catch(() => {})
-      loadAllTags(libraryFolders)
+    setTab(0)
+    setSearchBarKey(k => k + 1)
+    const updated = addToRecent(folder, settings)
+    if (libraryRoots.some(root => isInside(folder, root))) {
+      saveSettings(updated)
+      setCurrentFolder(folder)
+      loadFiles(folder).catch(() => {})
       return
     }
-    if (libraryFolders[0]) openFolder(libraryFolders[0], updated)
-    else {
-      setRootPath('')
-      setCurrentFolder('')
-      setFolderTree(null)
-      setFiles([])
-      setAllTags({ people: [], groups: [], albums: [], places: [] })
-    }
+    const folders = uniqueFolders([...libraryFolders, folder])
+    // The API only serves folders that are in the library, so this one is saved before
+    // anything is read from it.
+    await saveSettings({ ...updated, libraryFolders: folders })
+    await openLibrary(folders)
+  }
+
+  const removeRoot = async (folder: string) => {
+    const folders = libraryFolders.filter(item => folderKey(item) !== folderKey(folder))
+    await saveSettings({
+      ...settings,
+      libraryFolders: folders,
+      // The server counts it as part of the library too.
+      defaultFolder: folderKey(settings.defaultFolder) === folderKey(folder) ? '' : settings.defaultFolder
+    })
+    setSearchBarKey(k => k + 1)
+    await openLibrary(folders)
   }
 
   const handleRecursiveChange = (withSubfolders: boolean) => {
     setRecursive(withSubfolders)
-    if (currentFolder) loadFiles(currentFolder, withSubfolders)
+    loadFiles(currentFolder, { withSubfolders }).catch(() => {})
+  }
+
+  const selectFolder = (path: string) => {
+    showFolder(path)
+    setNavOpen(false)
+    // The map shows the folder too; from any other view the list leads to its photos.
+    if (side && VIEWS[tab]?.label !== 'Мапа') setTab(0)
   }
 
   const handleSelectRoot = async () => {
-    const path = await selectFolder()
-    if (path) addRoot(path)
+    const path = await pickFolder()
+    if (path) openFolder(path)
   }
 
   const handleDeleted = (paths: string[], complete: boolean) => {
@@ -523,16 +552,13 @@ export default function App() {
     const to = result.path
     setSettings(result.settings)
     setRenameTarget(null)
-    const nextRoot = mapStoredPath(rootPath, oldPath, to)
+    const folders = uniqueFolders(result.settings.libraryFolders ?? [])
     const nextFolder = mapStoredPath(currentFolder, oldPath, to)
-    setRootPath(nextRoot)
     setCurrentFolder(nextFolder)
     const openMoved = lightboxFile != null && mapStoredPath(lightboxFile.filePath, oldPath, to) !== lightboxFile.filePath
     const openNow = openMoved && lightboxFile ? mapStoredPath(lightboxFile.filePath, oldPath, to) : ''
     const openDir = openNow.replace(/[\\/][^\\/]+$/, '')
-    const openStillListed = !openMoved || (recursive
-      ? folderKey(openDir) === folderKey(nextFolder) || folderKey(openDir).startsWith(folderKey(nextFolder) + '\\')
-      : folderKey(openDir) === folderKey(nextFolder))
+    const openStillListed = !openMoved || isListed(openNow, nextFolder, folders, recursive)
     const folderToLoad = openStillListed ? nextFolder : openDir
     if (!openStillListed) setCurrentFolder(openDir)
     setLightboxFile(prev => {
@@ -544,78 +570,79 @@ export default function App() {
     const movedFile = renameTarget?.kind === 'file' ? renameTarget.path
       : moveTarget?.kind === 'file' ? moveTarget.path : ''
     const selected = movedFile ? [mapStoredPath(movedFile, oldPath, to)] : []
-    if (nextRoot) loadFolderTree(nextRoot).catch(() => {})
-    await loadFiles(folderToLoad)
+    const roots = await loadFolderTrees(folders)
+    await loadFiles(folderToLoad, { roots }).catch(() => {})
     if (selected.length) setSelectedPaths(selected)
-    const roots = result.settings.libraryFolders?.length
-      ? result.settings.libraryFolders
-      : (nextRoot ? [nextRoot] : [])
     loadAllTags(roots)
     facesApi.scan(roots).catch(() => {})
     markTagsChanged()
   }
 
-  const handleSorted = (result: SortByDateResponse) => {
+  const handleSorted = async (result: SortByDateResponse) => {
     setSettings(result.settings)
     setSortFolder(null)
     setLightboxFile(null)
-    if (rootPath) loadFolderTree(rootPath).catch(() => {})
-    if (currentFolder) void loadFiles(currentFolder)
-    const roots = result.settings.libraryFolders?.length ? result.settings.libraryFolders : libraryRoots
+    const roots = await loadFolderTrees(uniqueFolders(result.settings.libraryFolders ?? []))
+    loadFiles(currentFolder, { roots }).catch(() => {})
     loadAllTags(roots)
     markTagsChanged()
   }
 
+  const handleUploaded = async (added: string[]) => {
+    const folder = uploadFolder
+    setUploadFolder(null)
+    if (!folder || !added.length) return
+    // Photos bring coordinates of their own, and faces to look for.
+    markTagsChanged()
+    facesApi.scan(libraryRoots).catch(() => {})
+    try {
+      await loadFiles(currentFolder)
+    } catch {
+      return
+    }
+    setReveal({ path: added[0], at: Date.now() })
+  }
+
   /** What was at this path is encrypted now, in secretPath, so nothing may go on showing or remembering it. */
   const handleHidden = (path: string, secretPath: string) => {
-    const hidden = (item: string) => isInFolder(item, path)
+    const hidden = (item: string) => isInside(item, path)
     void window.electronAPI?.clearHttpCache?.()
     forgetPlaceSource(hidden)
     setLightboxFile(null)
     setSelectedPaths([])
     setFiles(prev => prev.filter(f => !hidden(f.filePath)))
-    if (hidden(currentFolder)) { setCurrentFolder(secretPath); setFiles([]) }
-    if (rootPath) loadFolderTree(rootPath).catch(() => {})
-    loadAllTags(libraryRoots)
+    if (currentFolder && hidden(currentFolder)) { setCurrentFolder(secretPath); setFiles([]) }
+    void loadFolderTrees(libraryFolders)
+    loadAllTags(libraryRoots).catch(() => {})
     markTagsChanged()
   }
 
   const handleSelectFolder = (node: FolderNode) => {
-    setNavOpen(false)
-    setCurrentFolder(node.path)
-    if (!node.secret) { loadFiles(node.path); return }
-    setFiles([])
-    setSelectedPaths([])
-    setIsSearching(false)
+    // The server lists nothing of a secret folder, so reading it only empties the gallery.
+    selectFolder(node.path)
+    if (!node.secret) return
     setTab(0)
-    if (!secretKey || node.path !== currentFolder) setUnlocking(node)
+    if (!secretKey || node.path !== secretFolder?.path) setUnlocking(node)
   }
 
   // Delete in the gallery asks to delete whatever is selected. The viewer handles its
   // own Delete, and a key pressed while typing belongs to the field.
   useEffect(() => {
     const onKey = (e: KeyboardEvent) => {
-      if (e.key !== 'Delete' || tab !== 0 || lightboxFile || settingsOpen || rulesOpen || deleteRequest) return
+      if (e.key !== 'Delete' || tab !== 0 || lightboxFile || settingsOpen || rulesOpen || deleteRequest || uploadFolder) return
       const target = e.target as HTMLElement | null
       if (target?.closest('input, textarea, [contenteditable="true"]')) return
       if (selection.length) setDeleteRequest(selection)
     }
     window.addEventListener('keydown', onKey)
     return () => window.removeEventListener('keydown', onKey)
-  }, [tab, lightboxFile, settingsOpen, rulesOpen, deleteRequest, selection])
+  }, [tab, lightboxFile, settingsOpen, rulesOpen, deleteRequest, uploadFolder, selection])
 
   // "Показати в галереї" from the map, faces, memories or a search: the photo's own
   // folder opens in the gallery, scrolled to it. On a desktop it is selected too, so its
   // tags are beside it; on a phone the panel would cover the gallery, so it is only shown.
   const handleShowInApp = useCallback(async (file: MediaFile) => {
     const folder = file.filePath.replace(/[\/\\][^\/\\]+$/, '')
-    // A photo from another library folder brings that folder's tree along.
-    const root = libraryRoots.find(r =>
-      folderKey(folder) === folderKey(r) || folderKey(folder).startsWith(folderKey(r) + '\\'))
-    if (root && folderKey(root) !== folderKey(rootPath)) {
-      setRootPath(root)
-      loadFolderTree(root).catch(() => {})
-    }
     setCurrentFolder(folder)
     setTab(0)
     setLightboxFile(null)
@@ -628,19 +655,17 @@ export default function App() {
     }
     if (!phone) setSelectedPaths([file.filePath])
     setReveal({ path: file.filePath, at: Date.now() })
-  }, [libraryRoots, rootPath, loadFolderTree, loadFiles, phone])
+  }, [loadFiles, phone])
 
   const handleSearch = async (req: SearchRequest | null) => {
-    if (!req) { setIsSearching(false); loadFiles(currentFolder); return }
-    setLoadingFiles(true)
+    if (!req) { loadFiles(currentFolder).catch(() => {}); return }
     setIsSearching(true)
     setSearchFavorites(!!req.favorite)
-    try {
-      const res = await mediaApi.search({ ...req, rootPath: rootPath || currentFolder })
-      setFiles(res.data)
-    } finally {
-      setLoadingFiles(false)
-    }
+    await list(async () => {
+      if (!libraryRoots.length) return []
+      const res = await mediaApi.search({ ...req, rootPath: libraryRoots[0], rootPaths: libraryRoots })
+      return mergeListings([res.data], libraryRoots)
+    }).catch(() => {})
   }
 
   // Newly used tags go straight into the suggestion lists. Asking the server to
@@ -686,7 +711,7 @@ export default function App() {
     markTagsChanged()
   }, [rememberTags, markTagsChanged])
 
-  // Rules run over the library touch only groups. An open tags panel hears of it from tagWrites.
+  // Rules run over the library, and a group taken off a selection, touch only groups. An open tags panel hears of it from tagWrites.
   const handleRuleGroups = useCallback((change: GroupChange) => {
     setFiles(prev => prev.map(f => (change.removed[f.filePath]
       ? { ...f, tags: { ...f.tags, groups: regroup(f.tags.groups, f.filePath, change) } }
@@ -764,15 +789,64 @@ export default function App() {
     markTagsChanged()
   }, [markTagsChanged])
 
-  const isDefault = !!rootPath && folderKey(settings.defaultFolder) === folderKey(rootPath)
   const searchBar = <SearchBar key={searchBarKey} allTags={allTags} roots={libraryRoots} onSearch={handleSearch}
     favorites={favorites} />
 
+  // Icons share a phone's width evenly; a little wider, the tabs scroll rather than push
+  // anything off the screen. The bar of iOS has every icon over its name, on a phone too, and
+  // so has the toolbar of Windows 98 where there is room; the headings of Windows 8 are names alone.
+  const plainTabs = look.look === 'win8'
+  const viewTabs = (
+    <Tabs value={tab === DUPLICATES_VIEW ? false : tab} onChange={(_, v) => setTab(v)} sx={{ minHeight: 44, flex: phone ? 1 : undefined }}
+      variant={phone && !plainTabs ? 'fullWidth' : compact && !ios ? 'scrollable' : 'standard'} scrollButtons={false}>
+      {VIEWS.map(view => (
+        <Tab key={view.label} icon={plainTabs ? undefined : view.icon} iconPosition={ios || look.look === 'win98' ? 'top' : 'start'}
+          aria-label={view.label} label={phone && !ios && !plainTabs ? undefined : view.label}
+          sx={{ minHeight: 44, py: 0, minWidth: phone ? 0 : undefined }} />
+      ))}
+    </Tabs>
+  )
+  // The gallery keeps the panel open with nothing selected; the other tabs only for a selection.
+  const panelOpen = selection.length > 0 || (!compact && tab === 0 && !secretOnScreen)
+  // With the margins it has in the look where it is a pane of its own.
+  const panelRoom = PANEL_WIDTH + (floating ? 16 : 0)
+  // On macOS 26 the photos go on under the toolbar. While a folder is read, its progress is there instead.
+  const under = mac && look.look === 'ios26' && tab === 0 && !scan && !secretOnScreen
+  // An encrypted folder takes no uploads: they would lie in it readable.
+  const uploadRoots = libraryRoots.filter(folder => !folderTrees[folderKey(folder)]?.secret)
+  const galleryHeader = libraryRoots.length > 0 && (
+    <Box className="mt-bar" sx={{ px: 2, pt: 1, display: 'flex', alignItems: 'center', gap: 1, flexShrink: 0 }}>
+      <Typography variant="caption" color="text.secondary" sx={{ flex: 1, minWidth: 0, wordBreak: 'break-word' }}>
+        {isSearching
+          ? `${searchFavorites ? 'Улюблені · ' : ''}Результати пошуку: ${files.length} файлів`
+          : currentFolder || (libraryRoots.length === 1 ? libraryRoots[0]
+            : `Усі папки: ${libraryRoots.map(folderName).join(', ')}`)}
+      </Typography>
+      {canUpload && !isSearching && !secretFolder && (currentFolder || uploadRoots.length > 0) && (
+        <Tooltip title={`Додати фото й відео з цього пристрою ${currentFolder ? 'в цю папку' : 'в папку бібліотеки'}`}>
+          <Button size="small" startIcon={<AddPhotoAlternateIcon />}
+            onClick={e => {
+              const folder = currentFolder || (uploadRoots.length === 1 ? uploadRoots[0] : '')
+              if (folder) setUploadFolder(folder)
+              else setUploadAnchor(e.currentTarget)
+            }}
+            sx={{ flexShrink: 0, py: 0, textTransform: 'none' }}>
+            Додати
+          </Button>
+        </Tooltip>
+      )}
+    </Box>
+  )
+  const viewTitle = tab === DUPLICATES_VIEW ? 'Дублікати'
+    : tab !== 0 ? VIEWS[tab].label
+      : isSearching ? 'Результати пошуку'
+        : currentFolder ? folderName(currentFolder) : VIEWS[0].label
+
   if (access !== 'ready') {
     return (
-      <ThemeProvider theme={darkTheme}>
-        <CssBaseline />
-        <Box sx={{
+      <ThemeProvider theme={theme}>
+        <CssBaseline enableColorScheme={look.look !== 'standard'} />
+        <Box className="mt-gate" sx={{
           height: '100vh', display: 'flex', alignItems: 'center', justifyContent: 'center',
           bgcolor: 'background.default', p: 2
         }}>
@@ -812,44 +886,79 @@ export default function App() {
   }
 
   return (
-    <ThemeProvider theme={darkTheme}>
-      <CssBaseline />
-      <Box sx={{
+    <ThemeProvider theme={theme}>
+      <CssBaseline enableColorScheme={look.look !== 'standard'} />
+      {hasCaption(look.look) && (
+        <Box className="mt-caption"><PhotoLibraryIcon /><span>{viewTitle} — MediaTagger</span></Box>
+      )}
+      <Box className="mt-app" sx={{
         display: 'flex', height: '100vh', overflow: 'hidden', bgcolor: 'background.default',
+        pb: ios && !floating && !mac ? `${TAB_BAR_HEIGHT}px` : undefined,
         // A phone's vh counts the space under its address bar, which cut off the bottom.
         '@supports (height: 100dvh)': { height: '100dvh' }
       }}>
 
         {/* Sidebar */}
         <SidebarFrame docked={!compact} open={navOpen} onClose={() => setNavOpen(false)}>
-          <Box sx={{ p: 1.5, display: 'flex', alignItems: 'center', gap: 1, borderBottom: '1px solid', borderColor: 'divider' }}>
-            <PhotoLibraryIcon sx={{ color: 'primary.main', fontSize: 20 }} />
-            <Typography variant="subtitle2" fontWeight={700} sx={{ flex: 1 }}>MediaTagger</Typography>
-            <Tooltip title="Налаштування">
-              <IconButton size="small" onClick={() => setSettingsOpen(true)} sx={{ color: 'text.secondary' }}>
-                <SettingsIcon fontSize="small" />
-              </IconButton>
-            </Tooltip>
-          </Box>
+          {!listed && (
+            <Box className="mt-nav" sx={{ p: 1.5, display: 'flex', alignItems: 'center', gap: 1, borderBottom: '1px solid', borderColor: 'divider' }}>
+              <PhotoLibraryIcon sx={{ color: 'primary.main', fontSize: 20 }} />
+              {/* Under a bar with the name of the app this one says what the pane holds. */}
+              <Typography className="mt-nav-title" variant="subtitle2" fontWeight={700} sx={{ flex: 1 }}>
+                {hasCaption(look.look) ? 'Папки' : 'MediaTagger'}
+              </Typography>
+              <Tooltip title="Налаштування">
+                <IconButton size="small" onClick={() => setSettingsOpen(true)} sx={{ color: 'text.secondary' }}>
+                  <SettingsIcon fontSize="small" />
+                </IconButton>
+              </Tooltip>
+            </Box>
+          )}
 
-          <Box sx={{ p: 1, display: 'flex', flexDirection: 'column', gap: 0.5 }}>
+          {/* On a Mac and in most of Windows the views are a list here. The gallery is the whole library, so with one of the
+              folders open that row is the chosen one, not the gallery's. */}
+          {side && (
+            <Box className="mt-views" component="nav">
+              <Typography className="mt-heading">Фототека</Typography>
+              {[...VIEWS, ...(duplicates && libraryRoots.length > 0 ? [DUPLICATES] : [])].map((view, i) => {
+                const chosen = tab === i && (i !== 0 || isSearching || !currentFolder)
+                return (
+                  <Button key={view.label} className={chosen ? 'mt-row mt-on' : 'mt-row'} fullWidth size="small" variant="text"
+                    startIcon={outlined ? view.outline : view.icon} aria-current={tab === i ? 'page' : undefined}
+                    onClick={() => {
+                      // Back from another view the search is still there; the folder gives way to all of them.
+                      if (i === 0 && (tab === 0 ? currentFolder || isSearching : currentFolder && !isSearching)) showFolder('')
+                      setTab(i)
+                      setNavOpen(false)
+                    }} sx={{ justifyContent: 'flex-start' }}>
+                    {view.label}
+                  </Button>
+                )
+              })}
+              <Typography className="mt-heading">Папки</Typography>
+            </Box>
+          )}
+
+          <Box className="mt-add" sx={{ p: 1, display: 'flex', flexDirection: 'column', gap: 0.5 }}>
             {!remoteHides('select-library-folder', apiIsLocal) && (
-              <Button fullWidth variant="outlined" size="small"
-                startIcon={<FolderIcon />} onClick={handleSelectRoot}>
-                {libraryRoots.length ? 'Додати папку' : 'Відкрити папку'}
+              // In a list of rows it is one more row, not a button across the whole pane.
+              <Button className={listed ? 'mt-row' : undefined} fullWidth variant={listed ? 'text' : 'outlined'} size="small"
+                startIcon={outlined ? <CreateNewFolderOutlinedIcon /> : <FolderIcon />} onClick={handleSelectRoot}
+                sx={listed ? { justifyContent: 'flex-start' } : undefined}>
+                Додати папку
               </Button>
             )}
             <TextField size="small" fullWidth placeholder="Додати шлях" value={pathDraft}
               onChange={e => setPathDraft(e.target.value)}
               onKeyDown={e => {
                 if (e.key !== 'Enter' || !pathDraft.trim()) return
-                addRoot(pathDraft.trim())
+                openFolder(pathDraft.trim())
                 setPathDraft('')
                 setNavOpen(false)
               }} />
             {settings.recentFolders.length > 0 && (
               <>
-                <Button fullWidth variant="text" size="small"
+                <Button className="mt-row" fullWidth variant="text" size="small"
                   startIcon={<HistoryIcon />}
                   onClick={e => setRecentAnchor(e.currentTarget)}
                   sx={{ justifyContent: 'flex-start', fontSize: '0.75rem', color: 'text.secondary' }}>
@@ -863,9 +972,6 @@ export default function App() {
                       sx={{ fontSize: '0.8rem' }}>
                       <FolderOpenIcon fontSize="small" sx={{ mr: 1, color: 'warning.main', flexShrink: 0 }} />
                       <Typography variant="body2" noWrap title={f}>{f}</Typography>
-                      {settings.defaultFolder === f && (
-                        <BookmarkIcon fontSize="small" sx={{ ml: 1, color: 'primary.main', flexShrink: 0 }} />
-                      )}
                     </MenuItem>
                   ))}
                 </Menu>
@@ -873,9 +979,9 @@ export default function App() {
             )}
           </Box>
 
-          {duplicates && libraryRoots.length > 0 && (
+          {!side && duplicates && libraryRoots.length > 0 && (
             <Box sx={{ px: 1, pb: 0.5 }}>
-              <Button fullWidth size="small" variant="text" startIcon={<FileCopyIcon />}
+              <Button className={tab === DUPLICATES_VIEW ? 'mt-row mt-on' : 'mt-row'} fullWidth size="small" variant="text" startIcon={<FileCopyIcon />}
                 onClick={() => { setTab(DUPLICATES_VIEW); setNavOpen(false) }}
                 sx={{
                   justifyContent: 'flex-start', fontSize: '0.75rem',
@@ -886,98 +992,71 @@ export default function App() {
             </Box>
           )}
 
-          {libraryRoots.length > 0 && (
-            <Box sx={{ px: 1, pb: 0.5, display: 'flex', flexDirection: 'column', gap: 0.25 }}>
-              {libraryRoots.map(folder => (
-                <Box key={folderKey(folder)} sx={{ display: 'flex', alignItems: 'center', gap: 0.5 }}>
-                  <Button fullWidth size="small" variant="text"
-                    onClick={() => { openFolder(folder); setNavOpen(false) }}
-                    sx={{
-                      justifyContent: 'flex-start', fontSize: '0.75rem', minWidth: 0,
-                      color: folderKey(folder) === folderKey(rootPath) ? 'primary.main' : 'text.secondary',
-                      fontWeight: folderKey(folder) === folderKey(rootPath) ? 700 : 400
-                    }}>
-                    <Typography variant="body2" noWrap title={folder}>{folder.split(/[\\/]/).pop()}</Typography>
-                  </Button>
-                  <IconButton size="small" title="Прибрати з бібліотеки" onClick={() => removeRoot(folder)}
-                    sx={{ color: 'text.disabled' }}>
-                    <Typography variant="caption">×</Typography>
-                  </IconButton>
-                </Box>
-              ))}
-            </Box>
-          )}
-
-          {rootPath && (
-            <Box sx={{ px: 1, pb: 0.5, display: 'flex', alignItems: 'center', gap: 0.5 }}>
-              <Typography variant="caption" color="text.secondary" noWrap sx={{ flex: 1 }} title={rootPath}>
-                {rootPath.split(/[\\/]/).pop()}
-              </Typography>
-              <Tooltip title={isDefault ? 'Прибрати як дефолтну' : 'Встановити як дефолтну'}>
-                <IconButton size="small"
-                  onClick={() => saveSettings({ ...settings, defaultFolder: isDefault ? '' : rootPath })}
-                  sx={{ color: isDefault ? 'primary.main' : 'text.disabled' }}>
-                  {isDefault ? <BookmarkIcon fontSize="small" /> : <BookmarkBorderIcon fontSize="small" />}
-                </IconButton>
-              </Tooltip>
-            </Box>
-          )}
-
-          {!rootPath && settings.defaultFolder && (
-            <Box sx={{ px: 1, pb: 1 }}>
-              <Chip icon={<BookmarkIcon />}
-                label={settings.defaultFolder.split(/[\\/]/).pop()}
-                size="small" color="primary" variant="outlined"
-                onClick={() => { openFolder(settings.defaultFolder); setNavOpen(false) }}
-                title={settings.defaultFolder}
-                sx={{ maxWidth: '100%', fontSize: '0.7rem' }} />
-            </Box>
-          )}
-
-          <Box sx={{ flex: 1, overflowY: 'auto', py: 0.5 }}>
-            {folderTree ? (
-              <FolderTreeNode node={folderTree} selectedPath={currentFolder}
-                onSelect={handleSelectFolder}
-                onMakeSecret={secretFolders ? setMakeSecret : undefined}
-                onRename={node => setRenameTarget({ path: node.path, name: node.name, kind: 'folder' })}
-                onMove={node => setMoveTarget({ path: node.path, name: node.name, kind: 'folder' })}
-                onSort={node => setSortFolder({ path: node.path, name: node.name })} />
-            ) : (
+          <Box className={side && (tab !== 0 || isSearching) ? 'mt-tree mt-dim' : 'mt-tree'} sx={{ flex: 1, overflowY: 'auto', py: 0.5 }}>
+            {libraryFolders.length > 0 && (
+              // In the list of views the row «Галерея» above is lit for the same photos, so this one is only tinted.
+              <Box className={side ? 'mt-dim' : undefined}>
+                <FolderRow name="Усі папки" icon={<PhotoLibraryIcon />} selected={!currentFolder && !isSearching}
+                  onSelect={() => selectFolder('')} />
+              </Box>
+            )}
+            {libraryFolders.map(folder => {
+              const node = folderTrees[folderKey(folder)]
+              const remove = () => { void removeRoot(folder) }
+              return node ? (
+                <FolderTreeNode key={folderKey(folder)} node={node} selectedPath={isSearching ? '' : currentFolder}
+                  startExpanded={libraryFolders.length === 1}
+                  onSelect={handleSelectFolder}
+                  onMakeSecret={secretFolders ? setMakeSecret : undefined}
+                  onRename={n => setRenameTarget({ path: n.path, name: n.name, kind: 'folder' })}
+                  onMove={n => setMoveTarget({ path: n.path, name: n.name, kind: 'folder' })}
+                  onSort={n => setSortFolder({ path: n.path, name: n.name })}
+                  onRemove={remove} />
+              ) : (
+                // Still being read, or its drive is not there.
+                <FolderRow key={folderKey(folder)} name={folderName(folder)} onRemove={remove} disabled
+                  title={node === null ? `${folder} — недоступна` : folder} />
+              )
+            })}
+            {libraryFolders.length === 0 && (
               <Typography variant="caption" color="text.secondary" sx={{ p: 2, display: 'block' }}>
-                Оберіть кореневу папку з медіафайлами
+                Додайте папку з фото й відео. Папок може бути кілька — вони зливаються в одну галерею.
               </Typography>
             )}
           </Box>
+
+          {/* The last item of a navigation pane, under everything that leads to photos. */}
+          {listed && (
+            <Box className="mt-foot">
+              <Button className="mt-row" fullWidth size="small" variant="text" startIcon={outlined ? <SettingsOutlinedIcon /> : <SettingsIcon />}
+                onClick={() => { setSettingsOpen(true); setNavOpen(false) }} sx={{ justifyContent: 'flex-start' }}>
+                Налаштування
+              </Button>
+            </Box>
+          )}
         </SidebarFrame>
 
         {/* Main */}
-        <Box sx={{ flex: 1, display: 'flex', flexDirection: 'column', overflow: 'hidden' }}>
-          <Box sx={{ display: 'flex', alignItems: 'center', borderBottom: '1px solid',
-            borderColor: 'divider', bgcolor: 'background.paper' }}>
+        <Box sx={{ flex: 1, display: 'flex', flexDirection: 'column', overflow: 'hidden', position: 'relative' }}>
+          <Box className={under ? 'mt-nav mt-under' : 'mt-nav'} sx={{ display: 'flex', alignItems: 'center', borderBottom: '1px solid',
+            borderColor: 'divider', bgcolor: 'background.paper', right: under && panelOpen ? panelRoom : 0 }}>
             {compact && (
               <IconButton aria-label="Папки" onClick={() => setNavOpen(true)} sx={{ mx: 0.5 }}>
                 <MenuIcon />
               </IconButton>
             )}
-            {/* Icons share a phone's width evenly; a little wider, the tabs scroll
-                rather than push anything off the screen. */}
-            <Tabs value={tab === DUPLICATES_VIEW ? false : tab} onChange={(_, v) => setTab(v)} sx={{ minHeight: 44, flex: phone ? 1 : undefined }}
-              variant={phone ? 'fullWidth' : compact ? 'scrollable' : 'standard'} scrollButtons={false}>
-              {VIEWS.map(view => (
-                <Tab key={view.label} icon={view.icon} iconPosition="start" aria-label={view.label}
-                  label={phone ? undefined : view.label}
-                  sx={{ minHeight: 44, py: 0, minWidth: phone ? 0 : undefined }} />
-              ))}
-            </Tabs>
-            {!compact && <Divider orientation="vertical" flexItem sx={{ mx: 1 }} />}
-            {tab === 0 && !compact && (
+            {!ios && !listed && viewTabs}
+            {(ios || listed) && <Typography className="mt-nav-title" component="h1">{viewTitle}</Typography>}
+            {(mac || (listed && !phone)) && tab === 0 && searchBar}
+            {!compact && !ios && !listed && <Divider orientation="vertical" flexItem sx={{ mx: 1 }} />}
+            {tab === 0 && !compact && !ios && !listed && (
               <Box sx={{ flex: 1 }}>
                 {searchBar}
               </Box>
             )}
           </Box>
-          {/* Beside the tabs a narrow screen has no room left for it */}
-          {tab === 0 && compact && searchBar}
+          {/* Beside the tabs a narrow screen has no room left for it; iOS keeps it under the title */}
+          {tab === 0 && (listed ? phone : (compact || ios) && !floating && !mac) && searchBar}
 
           {/* Indexing progress — the first scan of a folder is the slow one */}
           {scan && (
@@ -1000,35 +1079,34 @@ export default function App() {
             </Box>
           )}
 
-          <Box sx={{ flex: 1, overflow: 'hidden', display: 'flex' }}>
+          <Box className="mt-page" sx={{ flex: 1, overflow: 'hidden', display: 'flex', position: 'relative' }}>
             {/* On a desktop screen the tags panel is a column beside the content, so it
                 takes its own room. Narrower, it slides in over the content: beside the
                 gallery on a tablet, covering it on a phone, which keeps the gallery's
                 place in the scroll for when the panel closes. */}
             <Box sx={{ flex: 1, minWidth: 0, overflow: 'auto', transition: 'margin-right 0.2s',
-              mr: selection.length > 0 && compact && !phone ? '340px' : 0 }}>
+              mr: selection.length > 0 && compact && !phone ? `${panelRoom}px` : 0 }}>
 
               {/* Gallery — always mounted, hidden when not active. It fills the pane
                   and scrolls inside itself, which is what lets it draw only the
                   rows in view. */}
-              <Box sx={{ display: tab === 0 ? 'flex' : 'none', flexDirection: 'column', height: '100%' }}>
-                {currentFolder && (
-                  <Typography variant="caption" color="text.secondary"
-                    sx={{ px: 2, pt: 1, display: 'block', flexShrink: 0 }}>
-                    {isSearching
-                      ? `${searchFavorites ? 'Улюблені · ' : ''}Результати пошуку: ${files.length} файлів`
-                      : currentFolder}
-                  </Typography>
-                )}
-                {secretFolder && !isSearching ? (secretKey ? (
-                  <SecretAlbum folderPath={secretFolder.path} vaultKey={secretKey} onLock={() => setUnlocked(null)} />
-                ) : (
-                  <Box sx={{ flex: 1, display: 'flex', flexDirection: 'column', alignItems: 'center', justifyContent: 'center', gap: 1.5 }}>
-                    <LockIcon sx={{ fontSize: 48, color: 'text.disabled' }} />
-                    <Typography color="text.secondary">Папка замкнена</Typography>
-                    <Button variant="contained" onClick={() => setUnlocking(secretFolder)}>Відкрити</Button>
-                  </Box>
-                )) : <MediaGallery
+              <Box className="mt-gallery" sx={{ display: tab === 0 ? 'flex' : 'none', flexDirection: 'column', height: '100%' }}>
+                {secretFolder && !isSearching ? (
+                  <>
+                    {galleryHeader}
+                    {secretKey ? (
+                      <SecretAlbum folderPath={secretFolder.path} vaultKey={secretKey} onLock={() => setUnlocked(null)} />
+                    ) : (
+                      <Box sx={{ flex: 1, display: 'flex', flexDirection: 'column', alignItems: 'center', justifyContent: 'center', gap: 1.5 }}>
+                        <LockIcon sx={{ fontSize: 48, color: 'text.disabled' }} />
+                        <Typography color="text.secondary">Папка замкнена</Typography>
+                        <Button variant="contained" onClick={() => setUnlocking(secretFolder)}>Відкрити</Button>
+                      </Box>
+                    )}
+                  </>
+                ) : <MediaGallery
+                  under={under}
+                  header={galleryHeader}
                   groups={groups} orderedFiles={orderedFiles} loading={loadingFiles}
                   recursive={recursive} onRecursiveChange={handleRecursiveChange}
                   sortField={sortField} sortDir={sortDir} groupBy={groupBy}
@@ -1043,8 +1121,9 @@ export default function App() {
                   onRename={file => setRenameTarget({ path: file.filePath, name: file.fileName, kind: 'file' })}
                   onMove={file => setMoveTarget({ path: file.filePath, name: file.fileName, kind: 'file' })}
                   onToggleFavorite={favorites ? toggleFavorite : undefined}
-                  // Search results come from many folders; each can be shown in its own.
-                  onShowInFolder={isSearching ? handleShowInApp : undefined}
+                  // These come from many folders; each can be shown in its own.
+                  onShowInFolder={isSearching || !currentFolder ? handleShowInApp : undefined}
+                  library={!currentFolder}
                   reveal={reveal}
                 />}
               </Box>
@@ -1101,8 +1180,7 @@ export default function App() {
               // than keep its older copy, whose next save would undo those changes.
               selection={lightboxFile ? NO_FILES : selection}
               docked={!compact}
-              // The gallery keeps it open with nothing selected; the other tabs only for a selection.
-              open={selection.length > 0 || (!compact && tab === 0 && !secretOnScreen)}
+              open={panelOpen}
               onClose={() => setSelectedPaths([])}
               onSaved={handleTagsSaved}
               onAutoSaved={handleTagsAutoSaved}
@@ -1116,11 +1194,38 @@ export default function App() {
               })}
               onView={setLightboxFile}
               onFavorite={favorites ? handleFavorite : undefined}
+              onRegrouped={canUngroup ? handleRuleGroups : undefined}
               copiedPeople={copiedPeople}
               onCopyPeople={setCopiedPeople}
             />
+
+            {floating && (
+              <Box className="mt-float" sx={{ right: panelOpen && !phone ? panelRoom : 0 }}>
+                <Box className="mt-tabbar" component="nav"><GlassLens />{viewTabs}</Box>
+                {tab === 0 && <Box className="mt-float-search"><GlassLens />{searchBar}</Box>}
+              </Box>
+            )}
           </Box>
         </Box>
+
+        {ios && !floating && !mac && (
+          <Box className="mt-tabbar" component="nav">
+            {/* The pictures of iOS 6 are filled with light from above, the chosen one with blue. */}
+            {look.look === 'ios6' && (
+              <svg width="0" height="0" style={{ position: 'absolute' }} aria-hidden>
+                <defs>
+                  <linearGradient id="mt-lit" x1="0" y1="0" x2="0" y2="1">
+                    <stop offset="0" stopColor="#d5ecfc" /><stop offset="1" stopColor="#2084e4" />
+                  </linearGradient>
+                  <linearGradient id="mt-unlit" x1="0" y1="0" x2="0" y2="1">
+                    <stop offset="0" stopColor="#a8a8a8" /><stop offset="1" stopColor="#6a6a6a" />
+                  </linearGradient>
+                </defs>
+              </svg>
+            )}
+            {viewTabs}
+          </Box>
+        )}
       </Box>
 
       {/* Lightbox */}
@@ -1194,10 +1299,9 @@ export default function App() {
           }
           if (done) setSelectedPaths([])
           if (sealed.length !== moved.length) {
-            if (rootPath) loadFolderTree(rootPath).catch(() => {})
-            if (currentFolder) void loadFiles(currentFolder)
+            loadFiles(currentFolder).catch(() => {})
           }
-          loadAllTags(libraryRoots)
+          loadAllTags(libraryRoots).catch(() => {})
           markTagsChanged()
         }} />
 
@@ -1207,6 +1311,19 @@ export default function App() {
         onUnlocked={key => { setUnlocked({ path: unlocking!.path, key }); setUnlocking(null) }} />
 
       <SortFolderDialog folder={sortFolder} onCancel={() => setSortFolder(null)} onSorted={handleSorted} />
+
+      {/* The gallery of all the folders does not say which one the photos are for. */}
+      <Menu anchorEl={uploadAnchor} open={!!uploadAnchor} onClose={() => setUploadAnchor(null)}
+        PaperProps={{ sx: { maxWidth: 360 } }}>
+        {uploadRoots.map(folder => (
+          <MenuItem key={folder} title={folder} onClick={() => { setUploadAnchor(null); setUploadFolder(folder) }}>
+            <FolderIcon fontSize="small" sx={{ mr: 1, color: 'warning.main', flexShrink: 0 }} />
+            <Typography variant="body2" noWrap>{folderName(folder)}</Typography>
+          </MenuItem>
+        ))}
+      </Menu>
+
+      <UploadDialog folder={uploadFolder} onClose={added => void handleUploaded(added)} />
 
       <SettingsDialog open={settingsOpen} settings={settings} people={allTags.people}
         onChange={saveSettings} onClose={() => setSettingsOpen(false)}

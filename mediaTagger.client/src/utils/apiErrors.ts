@@ -25,6 +25,8 @@ export function describeApiError(error: unknown, fallback: string): string {
       return `Після пошуку файли змінилися${data?.path ? ` (${data.path.split(/[\\/]/).pop()})` : ''}, тож нічого не видалено. Запустіть пошук дублікатів ще раз.`
     case 'outside_library':
       return 'Ця папка не входить до бібліотеки. Спершу додайте її.'
+    case 'secret':
+      return 'Папка вже секретна, тож додати сюди файл не можна: він лежав би в ній відкрито.'
     case 'nested':
       return 'Цю папку не сховати: вона лежить у секретній, містить секретну або в ній налаштування застосунку.'
     case 'not_sealed':
