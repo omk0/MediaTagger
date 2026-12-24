@@ -175,11 +175,14 @@ public class FaceIndexer : BackgroundService
         try
         {
             var result = await _analyzer.AnalyzeAsync(file.FilePath, file.Type == "video", mode, deep, cancel);
+            // Deleted or encrypted meanwhile; nothing about it should be written down again.
+            if (!File.Exists(file.FilePath)) return null;
             return _store.Save(file.FilePath, file.Size, mtime, method, result.Width, result.Height, result.Faces);
         }
         catch (OperationCanceledException) { throw; }
         catch (Exception ex)
         {
+            if (!File.Exists(file.FilePath)) return null;
             // Remembered as "no faces" so a file that cannot be read is not retried on every pass.
             _logger.LogDebug("Face analysis failed for {Path}: {Msg}", file.FilePath, ex.Message);
             return _store.Save(file.FilePath, file.Size, mtime, method, 0, 0, Array.Empty<DetectedFace>());

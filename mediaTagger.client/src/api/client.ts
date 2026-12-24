@@ -3,6 +3,8 @@ import {
   FeatureId, FEATURE_UNSUPPORTED, TagsWriteResult, asWriteResult, featureForUrl, offeredFeatures, supports
 } from '../features'
 
+import type { SecretVault, WrappedKey } from '../secret/secretCrypto'
+
 export { FEATURES, FEATURE_UNSUPPORTED } from '../features'
 export type { FeatureId, TagsWriteResult } from '../features'
 
@@ -186,7 +188,11 @@ export interface MediaFile {
 }
 /** A file's size, for the ones listed without it. */
 export interface PictureSize { filePath: string; width: number; height: number }
-export interface FolderNode { name: string; path: string; children: FolderNode[] }
+export interface FolderNode {
+  name: string; path: string; children: FolderNode[]
+  /** Encrypted: nothing in it is listed anywhere but in secretApi.items. */
+  secret?: boolean
+}
 export interface AllTagsResponse { people: string[]; groups: string[]; albums: string[]; places: string[] }
 export interface SearchRequest {
   query?: string; people?: string[]; place?: string
@@ -242,6 +248,8 @@ export interface ScanProgress {
 export interface RenameResponse {
   path: string
   merged: boolean
+  /** It went into a secret folder and is encrypted, so there is nothing at the path any more. */
+  sealed?: boolean
   settings: AppSettings
 }
 export interface SortByDateResponse {
@@ -552,6 +560,27 @@ export const duplicatesApi = {
   // the file that stays gets the tags only the deleted ones have; merged says which, and what they are now.
   prepare: (items: DuplicateCleanup[], mergeTags: boolean) =>
     api.post<{ merged: Record<string, FileTags> }>('/duplicates/prepare', { items, mergeTags })
+}
+
+/** failed: files still readable in the folder, relative to it. */
+export interface SealResult { sealed: number; failed: string[] }
+export interface SecretItems { items: { id: string; meta: string }[]; failed: string[] }
+
+// Everything here is encrypted; secret/secretCrypto.ts opens it. Needs the `secret-folders` feature.
+export const secretApi = {
+  // The vault that opens this folder, or the only one there is. None until it is set up.
+  vault: (folderPath?: string) =>
+    api.get<{ vault?: SecretVault }>('/secret/vault', { params: { folderPath } }),
+  createVault: (vault: SecretVault) => api.post('/secret/vault', vault),
+  challenge: (folderPath: string) =>
+    api.get<{ id: string; data: string }>('/secret/challenge', { params: { folderPath } }),
+  setPassword: (request: { folderPath: string; challengeId: string; answer: string; password: WrappedKey }) =>
+    api.put('/secret/vault/password', request),
+  // Encrypts every file before it answers, which for a big folder takes minutes.
+  makeSecret: (path: string) => api.post<SealResult>('/secret/folders', { path }),
+  items: (folderPath: string) => api.get<SecretItems>('/secret/items', { params: { folderPath } }),
+  blob: (folderPath: string, id: string, kind: string) =>
+    api.get<ArrayBuffer>('/secret/blob', { params: { folderPath, id, kind }, responseType: 'arraybuffer' })
 }
 
 export const groupRulesApi = {

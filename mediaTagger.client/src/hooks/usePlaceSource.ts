@@ -42,6 +42,11 @@ export function useNoteViewed(file: MediaFile | null) {
   }, [file?.filePath])
 }
 
+/** Drops the remembered file when it is one of those made secret: its name and place are kept in the open. */
+export function forgetPlaceSource(isHidden: (path: string) => boolean) {
+  if (source && isHidden(source.path)) keep(null)
+}
+
 /** Follows the remembered file while it is listed, so a place written on it since is offered. */
 export function useRefreshedPlaceSource(files: MediaFile[]) {
   useEffect(() => keep(refreshed(source, files)), [files])

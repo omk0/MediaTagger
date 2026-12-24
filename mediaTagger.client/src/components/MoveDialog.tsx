@@ -12,32 +12,51 @@ export interface MoveTarget {
   path: string
   name: string
   kind: 'file' | 'folder'
+  /** Several files, all going to the same folder. Absent for a single file or a folder. */
+  files?: { path: string; name: string }[]
+}
+
+export interface MovedFile {
+  oldPath: string
+  result: RenameResponse
 }
 
 interface Props {
   target: MoveTarget | null
   onCancel: () => void
   onMoved: (oldPath: string, result: RenameResponse) => void
+  /** A batch finished, or stopped after some files had already moved. */
+  onMovedMany?: (moved: MovedFile[], done: boolean) => void
 }
 
 /** Picks a folder and moves the file or folder there. A folder name that already exists can be merged. */
-export function MoveDialog({ target, onCancel, onMoved }: Props) {
+export function MoveDialog({ target, onCancel, onMoved, onMovedMany }: Props) {
   const { selectFolder, isElectron } = useElectron()
   const [destination, setDestination] = useState('')
   const [error, setError] = useState('')
   const [busy, setBusy] = useState(false)
   const [askMerge, setAskMerge] = useState(false)
+  // Files still waiting. A clash half-way drops the ones that already moved, so a retry does not look for them.
+  const [batch, setBatch] = useState<{ path: string; name: string }[] | null>(null)
 
   useEffect(() => {
     setDestination('')
     setError('')
     setBusy(false)
     setAskMerge(false)
+    setBatch(target?.files ?? null)
   }, [target])
 
   const browse = async () => {
     const path = await selectFolder()
     if (path) setDestination(path)
+  }
+
+  const moveError = (e: unknown, name: string) => {
+    const data = axios.isAxiosError(e) ? e.response?.data as { code?: string; name?: string } : null
+    if (data?.code === 'exists') return `«${data.name ?? name}» уже є в цій папці.`
+    if (axios.isAxiosError(e) && e.response?.status === 404) return 'Папку призначення не знайдено'
+    return describeApiError(e, 'Не вдалося перемістити')
   }
 
   const submit = async (merge: boolean) => {
@@ -47,6 +66,26 @@ export function MoveDialog({ target, onCancel, onMoved }: Props) {
     setBusy(true)
     setError('')
     try {
+      if (batch?.length) {
+        const moved: MovedFile[] = []
+        for (const file of batch) {
+          try {
+            const res = await mediaApi.move(file.path, dest, false)
+            moved.push({ oldPath: file.path, result: res.data })
+          } catch (e) {
+            // Earlier files have already left, so the grid has to catch up even though the rest stayed.
+            if (moved.length) {
+              setBatch(batch.slice(moved.length))
+              onMovedMany?.(moved, false)
+            }
+            const why = moveError(e, file.name)
+            setError(moved.length ? `${why} Переміщено: ${moved.length}. Решта лишилася.` : `${why} Нічого не переміщено.`)
+            return
+          }
+        }
+        onMovedMany?.(moved, true)
+        return
+      }
       const res = await mediaApi.move(target.path, dest, merge)
       onMoved(target.path, res.data)
     } catch (e) {
@@ -57,17 +96,16 @@ export function MoveDialog({ target, onCancel, onMoved }: Props) {
         setError(`«${data.name ?? target.name}» уже є в цій папці. Нічого не переміщено.`)
         return
       }
-      setError(axios.isAxiosError(e) && e.response?.status === 404
-        ? 'Папку призначення не знайдено'
-        : describeApiError(e, 'Не вдалося перемістити'))
+      setError(moveError(e, target.name))
     } finally {
       setBusy(false)
     }
   }
 
+  const batchCount = batch?.length ?? 0
   return (
     <Dialog open={!!target} onClose={busy ? undefined : onCancel} maxWidth="xs" fullWidth>
-      <DialogTitle>Перемістити «{target?.name}»</DialogTitle>
+      <DialogTitle>{batchCount ? `Перемістити ${batchCount} файлів` : `Перемістити «${target?.name}»`}</DialogTitle>
       <DialogContent>
         {askMerge ? (
           <Typography variant="body2" sx={{ mt: 1 }}>

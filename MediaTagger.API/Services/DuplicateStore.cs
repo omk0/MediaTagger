@@ -43,6 +43,8 @@ public class DuplicateStore : IDisposable
         // As in the metadata cache: losing the last few rows in a crash only costs reading those files again.
         Execute("PRAGMA journal_mode=WAL");
         Execute("PRAGMA synchronous=NORMAL");
+        // Overwrite what is deleted, or the names of files made secret stay readable in here.
+        Execute("PRAGMA secure_delete=ON");
         Execute("""
             CREATE TABLE IF NOT EXISTS files (
                 volume   TEXT    NOT NULL,
@@ -160,6 +162,25 @@ public class DuplicateStore : IDisposable
     public void RetargetAll(IReadOnlyList<(string OldFullPath, string NewFullPath)> moves)
     {
         lock (_gate) Move(moves.Select(m => (Key(m.OldFullPath), Key(m.NewFullPath))).Where(m => m.Item1 != m.Item2).ToList());
+    }
+
+    /// <summary>Drops what is stored about files in a folder and below it.</summary>
+    public void ForgetUnder(string folder)
+    {
+        var root = Key(Path.TrimEndingDirectorySeparator(folder));
+        lock (_gate)
+        {
+            using var command = _connection.CreateCommand();
+            // Compared as text rather than with LIKE, where a "_" in a folder's name matches anything.
+            command.CommandText = """
+                DELETE FROM files WHERE volume = $v
+                    AND (path = $p OR substr(path, 1, length($p) + 1) IN ($p || '/', $p || '\'))
+                """;
+            command.Parameters.AddWithValue("$v", root.Volume);
+            command.Parameters.AddWithValue("$p", root.Path);
+            // The journal still has the rows as they were; this empties it.
+            if (command.ExecuteNonQuery() > 0) Execute("PRAGMA wal_checkpoint(TRUNCATE)");
+        }
     }
 
     /// <summary>

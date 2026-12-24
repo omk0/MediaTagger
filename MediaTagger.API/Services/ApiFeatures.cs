@@ -34,10 +34,12 @@ public static class ApiFeatures
     public const string PictureSizes = "picture-sizes";
     /// <summary>Copies of one photo or video: <c>/api/duplicates</c>.</summary>
     public const string Duplicates = "duplicates";
+    /// <summary>Folders encrypted behind a password: <c>/api/secret</c>, and <c>secret</c> in the folder tree.</summary>
+    public const string SecretFolders = "secret-folders";
 
     public static readonly string[] All =
     {
         Recaps, UnnamedFaces, GroupRules, GroupRulesReapply, FaceRejections, FaceRescan, Favorites,
-        PlacesNearest, Backup, ThumbnailCache, PictureSizes, Duplicates
+        PlacesNearest, Backup, ThumbnailCache, PictureSizes, Duplicates, SecretFolders
     };
 }

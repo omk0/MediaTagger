@@ -193,7 +193,7 @@ public sealed class OldDeviceVideo : IDisposable
             cancel.ThrowIfCancellationRequested();
             lock (_gate)
             {
-                if (_disposed) return null;
+                if (_disposed || !_jobs.ContainsKey(key)) return null;
                 job.Asked = DateTime.UtcNow;
                 // FFmpeg gives a piece its name only once it is whole.
                 if (File.Exists(piece)) return piece;
@@ -356,6 +356,19 @@ public sealed class OldDeviceVideo : IDisposable
         catch (Exception ex) when (ex is IOException or UnauthorizedAccessException)
         {
             _logger.LogDebug("Video cache not trimmed: {Msg}", ex.Message);
+        }
+    }
+
+    /// <summary>Stops converting a video and deletes its pieces. Asked while the file is still there, as they are named from it.</summary>
+    public void Forget(string path)
+    {
+        var key = Key(path);
+        lock (_gate)
+        {
+            if (_jobs.Remove(key, out var job)) Stop(job);
+            _facts.TryRemove(key, out _);
+            var folder = Path.Combine(_cache, key);
+            if (Directory.Exists(folder)) Directory.Delete(folder, recursive: true);
         }
     }
 

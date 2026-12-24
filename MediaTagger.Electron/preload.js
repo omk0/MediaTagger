@@ -23,6 +23,9 @@ contextBridge.exposeInMainWorld('electronAPI', {
   // Puts a picture on the system clipboard. filePath is tried first; dataUrl is the fallback.
   copyImage: (payload) => ipcRenderer.invoke('copy-image', payload),
 
+  // Drops pictures kept from earlier viewing, for when their folder was made secret.
+  clearHttpCache: () => ipcRenderer.invoke('clear-http-cache'),
+
   // Check if running inside Electron
   isElectron: true,
 

@@ -172,6 +172,8 @@ public class LibraryIndex : IDisposable
 
     private void List(FolderVisit visit)
     {
+        // Not even a photo put there in the open: it is encrypted the next time the folder is unlocked.
+        if (SecretFolders.IsSecret(visit.Folder)) return;
         try
         {
             // The directory listing already carries each file's size and timestamps,
