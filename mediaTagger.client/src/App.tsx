@@ -629,12 +629,12 @@ export default function App() {
   }
 
   // Delete in the gallery asks to delete whatever is selected. The viewer handles its
-  // own Delete, and a key pressed while typing belongs to the field.
+  // own Delete, and a key pressed while typing or in a dialog belongs there.
   useEffect(() => {
     const onKey = (e: KeyboardEvent) => {
       if (e.key !== 'Delete' || tab !== 0 || lightboxFile || settingsOpen || rulesOpen || deleteRequest || uploadFolder) return
       const target = e.target as HTMLElement | null
-      if (target?.closest('input, textarea, [contenteditable="true"]')) return
+      if (target?.closest('input, textarea, [contenteditable="true"], .MuiModal-root')) return
       if (selection.length) setDeleteRequest(selection)
     }
     window.addEventListener('keydown', onKey)
