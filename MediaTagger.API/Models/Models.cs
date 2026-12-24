@@ -219,6 +219,36 @@ public class FavoriteRequest
     public bool Favorite { get; set; } = true;
 }
 
+/// <summary>Turns photos clockwise by 90, 180 or 270 degrees.</summary>
+public class RotateRequest
+{
+    public List<string> FilePaths { get; set; } = new();
+    public int Degrees { get; set; } = 90;
+}
+
+public class RotateResult
+{
+    public List<RotatedFile> Rotated { get; set; } = new();
+    public List<RotateFailure> Failed { get; set; } = new();
+}
+
+/// <summary>What a listing says differently about a photo now that it is turned.</summary>
+public class RotatedFile
+{
+    public string FilePath { get; set; } = "";
+    public long Size { get; set; }
+    public DateTime Modified { get; set; }
+    public int? Width { get; set; }
+    public int? Height { get; set; }
+}
+
+public class RotateFailure
+{
+    public string FilePath { get; set; } = "";
+    /// <summary>missing, unsupported (a kind that cannot be turned without loss), secret, or io.</summary>
+    public string Code { get; set; } = "";
+}
+
 public class SearchRequest
 {
     public string? Query { get; set; }

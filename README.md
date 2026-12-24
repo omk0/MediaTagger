@@ -152,6 +152,22 @@ npm run dev
 
 ---
 
+## Поворот фото
+
+Фото повертається на 90° в самому файлі, тож інші програми, провідник і drag & drop теж бачать його повернутим.
+
+- У переглядачі — кнопки вгорі або **R** (праворуч) і **Shift+R** (ліворуч). На телефоні кнопка одна, праворуч.
+- У меню ⋮ на плитці — **Повернути праворуч** і **Повернути ліворуч**.
+- Для кількох вибраних фото — **Ліворуч** і **Праворуч** унизу бічної панелі. Відео й інші файли, які не повертаються, пропускаються.
+
+Якість не втрачається. У JPEG і HEIC змінюється лише позначка орієнтації, самі пікселі лишаються як були. У PNG і WebP пікселі переставляються й зберігаються без стиснення з втратами; WebP, стиснений із втратами, від цього може стати в кілька разів більшим.
+
+- Теги, дата знімання, знайдені обличчя та їхні імена лишаються.
+- Час зміни файлу зсувається на 2 секунди вперед: за ним застосунок і браузер розуміють, що стара мініатюра вже не годиться.
+- Не повертаються відео, GIF, BMP, TIFF, анімовані PNG і WebP, PNG з черезрядковою розгорткою, фото в секретних папках і деякі нетипові HEIC. Такий файл лишається як був, а вікно каже чому.
+
+---
+
 ## Drag & Drop до Premiere Pro / Photoshop
 
 1. Наведіть на фото у галереї — з'явиться іконка ☰ у правому верхньому куті
@@ -349,6 +365,7 @@ npm run build -- --win --dir
 | GET | `/api/places/nearest?rootPath=...&lat=&lng=` | До трьох найближчих відомих місць з відстанню, не далі 30 км. Потрібна можливість `places-nearest` |
 | GET | `/health` | Сервер живий, чи потрібен ключ, і які можливості він пропонує |
 | POST | `/api/media/picture-sizes` | Ширина й висота (з урахуванням повороту) для файлів, які прийшли без них; до 1000 за раз. Потрібна можливість `picture-sizes` |
+| POST | `/api/media/rotate` | Повернути фото за годинниковою стрілкою (`{ filePaths, degrees }`, `degrees` — 90, 180 або 270) у самих файлах, без втрати якості. Відповідь: `rotated` — нові розмір, час зміни, ширина й висота; `failed` — файли, які не повернуто, з причиною (`missing`, `unsupported`, `secret`, `io`). Потрібна можливість `rotate` |
 | GET | `/api/media/recaps?rootPath=...` | Спогади: цей день у різні роки, останній тиждень, минулий місяць, цей місяць рік тому, рік тому. Потрібна можливість `recaps` |
 | GET | `/api/faces/unnamed?rootPath=...` | Безіменні обличчя лише з фото, невелика черга. Потрібна можливість `unnamed-faces` |
 | POST | `/api/faces/unnamed/skip` | Прибрати обличчя з цієї черги, не даючи імені. Та сама можливість |
@@ -370,7 +387,7 @@ npm run build -- --win --dir
 
 ### Можливості API
 
-`GET /health` відповідає `{"ok":true,"auth":false,"features":["recaps","unnamed-faces","group-rules","group-rules-reapply","face-rejections","face-rescan","favorites","places-nearest","backup","thumbnail-cache","picture-sizes","duplicates","upload","remove-groups","secret-folders"]}`. Поле `features` — список імен, які цей процес API вміє. Вікно бере лише перетин зі своїм списком і не викликає маршрут, якого в списку немає.
+`GET /health` відповідає `{"ok":true,"auth":false,"features":["recaps","unnamed-faces","group-rules","group-rules-reapply","face-rejections","face-rescan","favorites","places-nearest","backup","thumbnail-cache","picture-sizes","duplicates","upload","remove-groups","secret-folders","rotate"]}`. Поле `features` — список імен, які цей процес API вміє. Вікно бере лише перетин зі своїм списком і не викликає маршрут, якого в списку немає.
 
 Старіший API відповідає на `/health` без `features`. Тоді вікно вважає, що нових можливостей немає, і замість порожнього екрана чи прихованої помилки 404 пише, що сервер їх не підтримує і його треба оновити. Сервер не чекає підтвердження від вікна: він лише публікує те, що реалізовано.
 
@@ -393,6 +410,7 @@ npm run build -- --win --dir
 | `upload` | Кнопка **Додати** над галереєю і `POST /api/media/upload` |
 | `remove-groups` | Компанії вибраних фото з × у бічній панелі і `PUT /api/media/tags/remove-groups` |
 | `secret-folders` | Замок **Зробити секретною** в дереві папок і маршрути `/api/secret` |
+| `rotate` | Кнопки повороту фото в переглядачі, меню плитки й бічній панелі; `POST /api/media/rotate` |
 
 ## Запуск одною командою
 
@@ -527,7 +545,7 @@ dotnet run
 
 У PowerShell та сама змінна: `$env:MediaTagger__ListenUrl = "http://0.0.0.0:5001"`.
 
-У консолі буде рядок `Access key:`. Той самий ключ лежить у `access-key.txt` у каталозі кешу. З ПК перевірте `https://<ip-nas>:5001/health` — відповідь `{"ok":true,"auth":true,"features":["recaps","unnamed-faces","group-rules","group-rules-reapply","face-rejections","face-rescan","favorites","places-nearest","backup","thumbnail-cache","picture-sizes","duplicates","upload","remove-groups","secret-folders"]}`. Без поля `features` вікно вважає API старішим і не викликає нові маршрути. Браузер попередить про сертифікат; саме вікно програми приймає його саме.
+У консолі буде рядок `Access key:`. Той самий ключ лежить у `access-key.txt` у каталозі кешу. З ПК перевірте `https://<ip-nas>:5001/health` — відповідь `{"ok":true,"auth":true,"features":["recaps","unnamed-faces","group-rules","group-rules-reapply","face-rejections","face-rescan","favorites","places-nearest","backup","thumbnail-cache","picture-sizes","duplicates","upload","remove-groups","secret-folders","rotate"]}`. Без поля `features` вікно вважає API старішим і не викликає нові маршрути. Браузер попередить про сертифікат; саме вікно програми приймає його саме.
 
 ### ПК — вікно застосунку
 

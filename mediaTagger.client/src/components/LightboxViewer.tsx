@@ -19,6 +19,8 @@ import PhotoCameraIcon from '@mui/icons-material/PhotoCamera'
 import DeleteOutlineIcon from '@mui/icons-material/DeleteOutline'
 import DriveFileRenameOutlineIcon from '@mui/icons-material/DriveFileRenameOutline'
 import DriveFileMoveIcon from '@mui/icons-material/DriveFileMove'
+import RotateLeftIcon from '@mui/icons-material/RotateLeft'
+import RotateRightIcon from '@mui/icons-material/RotateRight'
 import { MediaFile, apiIsLocal, mediaApi, needsViewerRendition, THUMB_SIZE, THUMB_SIZE_SMALL, VIEWER_SIZE } from '../api/client'
 import { remoteHides } from '../remoteUi'
 import { Thumbnail } from './Thumbnail'
@@ -28,6 +30,7 @@ import { useElectron } from '../hooks/useElectron'
 import { usePhoneLayout } from '../hooks/usePhoneLayout'
 import { useStoredFlag } from '../hooks/useStoredFlag'
 import { useNoteViewed } from '../hooks/usePlaceSource'
+import { TurnDegrees, canTurn } from '../utils/rotate'
 
 // Whether the info sidebar was open when a photo was last looked at.
 const INFO_OPEN_KEY = 'mediatagger.viewerInfoOpen'
@@ -65,6 +68,8 @@ interface Props {
   onRename?: (file: MediaFile) => void
   /** Asks which folder to move the file into. */
   onMove?: (file: MediaFile) => void
+  /** Turns the open photo on disk. */
+  onRotate?: (file: MediaFile, degrees: TurnDegrees) => void
   /** Marks the open file as a favorite or takes the mark off; no heart without it. */
   onToggleFavorite?: (file: MediaFile) => void
   /** A click beside the picture closes the viewer. */
@@ -102,7 +107,7 @@ function viewerSrc(file: MediaFile, original: boolean): string {
 
 export function LightboxViewer({
   file, files, onClose, onNavigate, onOpenTags, renderInfo, contextLabel, onShowInApp, onDelete, onRename, onMove,
-  onToggleFavorite, closeOnOutsideClick, fullscreen, copyPhoto = true, paused
+  onRotate, onToggleFavorite, closeOnOutsideClick, fullscreen, copyPhoto = true, paused
 }: Props) {
   const { revealInExplorer, openFile, isElectron, copyPhoto: copyPhotoToClipboard } = useElectron()
   const canReveal = !remoteHides('reveal-in-explorer', apiIsLocal)
@@ -202,6 +207,9 @@ export function LightboxViewer({
     resetZoom()
   }, [file?.filePath, resetZoom])
 
+  // Turned, it has another shape. The picture itself stays up until the turned one is here.
+  useEffect(() => { resetZoom() }, [file?.modified, resetZoom])
+
   // Stepping through photos is nearly always to the next or the previous one, so
   // both are fetched while the current one is being looked at.
   useEffect(() => {
@@ -258,11 +266,13 @@ export function LightboxViewer({
       if (e.key === '-' || e.key === '_') zoomBy(1 / ZOOM_STEP)
       if (e.key === '0') resetZoom()
       // By the key's place, so the Ukrainian layout (Ш) works too.
+      if (e.code === 'KeyR' && onRotate && canTurn(file) && !e.repeat && !e.ctrlKey && !e.metaKey && !e.altKey)
+        onRotate(file, e.shiftKey ? 270 : 90)
       if (e.code === 'KeyI' && renderInfo && !e.ctrlKey && !e.metaKey && !e.altKey) setInfoOpen(!infoOpen)
     }
     window.addEventListener('keydown', handler)
     return () => window.removeEventListener('keydown', handler)
-  }, [file, paused, copyPhoto, goPrev, goNext, onClose, onDelete, zoomBy, resetZoom, renderInfo, infoOpen, setInfoOpen])
+  }, [file, paused, copyPhoto, goPrev, goNext, onClose, onDelete, onRotate, zoomBy, resetZoom, renderInfo, infoOpen, setInfoOpen])
 
   /**
    * With the setting on, a click on the dark area closes the viewer. Clicks on the
@@ -318,7 +328,7 @@ export function LightboxViewer({
             {/* Top bar */}
             <Box className="mt-viewer-bar" sx={{
               position: 'absolute', top: 0, left: 0, right: 0, zIndex: 10,
-              // A phone's bar holds up to nine buttons; tighter spacing keeps them on one line.
+              // A phone's bar holds up to ten buttons; tighter spacing keeps them on one line.
               display: 'flex', alignItems: 'center', gap: phone ? 0.25 : 1, p: phone ? 1 : 1.5,
               flexWrap: phone ? 'wrap' : undefined,
               background: 'linear-gradient(rgba(0,0,0,0.75), transparent)'
@@ -399,6 +409,24 @@ export function LightboxViewer({
                       </span>
                     </Tooltip>
                   )}
+                </>
+              )}
+
+              {onRotate && canTurn(file) && (
+                <>
+                  {/* One is enough on a phone, where room is short: three taps go the other way */}
+                  {!phone && (
+                    <Tooltip title="Повернути ліворуч (Shift+R)">
+                      <IconButton size="small" onClick={() => onRotate(file, 270)} sx={{ color: 'white' }}>
+                        <RotateLeftIcon fontSize="small" />
+                      </IconButton>
+                    </Tooltip>
+                  )}
+                  <Tooltip title="Повернути праворуч (R)">
+                    <IconButton size="small" onClick={() => onRotate(file, 90)} sx={{ color: 'white' }}>
+                      <RotateRightIcon fontSize="small" />
+                    </IconButton>
+                  </Tooltip>
                 </>
               )}
 
@@ -662,7 +690,7 @@ export function LightboxViewer({
                         '&:hover': { opacity: 0.9 }, transition: 'opacity 0.15s'
                       }}
                     >
-                      <Thumbnail src={mediaApi.getThumbnailUrl(f.filePath, THUMB_SIZE_SMALL)}
+                      <Thumbnail src={mediaApi.getThumbnailUrl(f.filePath, THUMB_SIZE_SMALL, null, f.modified)}
                         alt={f.fileName} type={f.type} iconSize={18} />
                       {f.type === 'video' && (
                         <Box sx={{

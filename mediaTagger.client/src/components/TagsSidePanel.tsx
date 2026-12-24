@@ -13,6 +13,8 @@ import ContentCopyIcon from '@mui/icons-material/ContentCopy'
 import ContentPasteIcon from '@mui/icons-material/ContentPaste'
 import DeleteIcon from '@mui/icons-material/DeleteOutline'
 import DriveFileMoveIcon from '@mui/icons-material/DriveFileMove'
+import RotateLeftIcon from '@mui/icons-material/RotateLeft'
+import RotateRightIcon from '@mui/icons-material/RotateRight'
 import InfoOutlinedIcon from '@mui/icons-material/InfoOutlined'
 import FavoriteIcon from '@mui/icons-material/Favorite'
 import FavoriteBorderIcon from '@mui/icons-material/FavoriteBorder'
@@ -31,6 +33,7 @@ import { fallbackDate } from '../utils/mediaOrder'
 import { usePhoneLayout } from '../hooks/usePhoneLayout'
 import { noteTagsUsed } from '../hooks/useTagOrder'
 import { addedTags } from '../utils/tagOrder'
+import { TurnDegrees, canTurn } from '../utils/rotate'
 import { lacksCoordinates } from '../utils/placeSource'
 import { GroupChange, TagWrite, groupsOn, mergeNames, regroup } from '../utils/tagWrites'
 import { tagWrites } from '../utils/tagWriteQueue'
@@ -86,6 +89,8 @@ interface Props {
   onDelete: (files: MediaFile[]) => void
   /** Moves the whole selection into one folder. Only the bulk panel offers it. */
   onMove?: (files: MediaFile[]) => void
+  /** Turns the photos of the selection on disk. Only the bulk panel offers it. */
+  onRotate?: (files: MediaFile[], degrees: TurnDegrees) => void
   /** Opens the photo in the viewer. A touch screen cannot double-click a tile; it taps the preview here. */
   onView?: (file: MediaFile) => void
   /**
@@ -214,7 +219,7 @@ function PanelFrame({ docked, open, phone, onClose, children }: {
 
 export function TagsSidePanel({
   selection, docked = false, open = selection.length > 0, onClose, onSaved, onAutoSaved, allTags, roots,
-  defaultPhotographer, onDelete, onMove, onView, onFavorite, onRegrouped, copiedPeople, onCopyPeople
+  defaultPhotographer, onDelete, onMove, onRotate, onView, onFavorite, onRegrouped, copiedPeople, onCopyPeople
 }: Props) {
   const file = selection.length === 1 ? selection[0] : null
   const bulk = selection.length > 1
@@ -281,6 +286,17 @@ export function TagsSidePanel({
     }
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [file?.filePath])
+
+  // Turning the photo moves its modified time a little. A date shown from it moves along:
+  // left as it was, it would look typed in and be saved as the date taken.
+  const standIn = file && !file.tags.dateTaken ? toDateTimeLocal(fallbackDate(file)?.iso) : ''
+  const lastStandIn = useRef({ path: file?.filePath, text: standIn })
+  useEffect(() => {
+    const before = lastStandIn.current
+    lastStandIn.current = { path: file?.filePath, text: standIn }
+    if (before.path === file?.filePath && before.text && standIn)
+      setDateTakenStr(text => (text === before.text ? standIn : text))
+  }, [file?.filePath, standIn])
 
   // Rules run over the library may change the groups of the photo shown here. The next edit
   // saves all the tags, so it has to start from the new groups.
@@ -511,7 +527,7 @@ export function TagsSidePanel({
             {selection.slice(0, BULK_PREVIEW_COUNT).map(f => (
               <Box key={f.filePath} sx={{ flexShrink: 0, height: 42, borderRadius: 0.5, overflow: 'hidden' }}>
                 <Thumbnail
-                  src={mediaApi.getThumbnailUrl(f.filePath, THUMB_SIZE_SMALL)}
+                  src={mediaApi.getThumbnailUrl(f.filePath, THUMB_SIZE_SMALL, null, f.modified)}
                   alt={f.fileName}
                   type={f.type}
                   iconSize={16}
@@ -594,6 +610,18 @@ export function TagsSidePanel({
             >
               {saving ? 'Застосування...' : `Додати теги до ${selection.length} файлів`}
             </Button>
+            {onRotate && selection.some(canTurn) && (
+              <Box sx={{ display: 'flex', gap: 1, mt: 1 }}>
+                <Button fullWidth size="small" startIcon={<RotateLeftIcon />}
+                  onClick={() => onRotate(selection, 270)} disabled={saving}>
+                  Ліворуч
+                </Button>
+                <Button fullWidth size="small" startIcon={<RotateRightIcon />}
+                  onClick={() => onRotate(selection, 90)} disabled={saving}>
+                  Праворуч
+                </Button>
+              </Box>
+            )}
             {onMove && (
               <Button fullWidth size="small" startIcon={<DriveFileMoveIcon />} sx={{ mt: 1 }}
                 onClick={() => onMove(selection)} disabled={saving}>

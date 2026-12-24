@@ -187,6 +187,10 @@ export interface MediaFile {
    */
   width?: number; height?: number
 }
+/** What changed on a photo turned on disk; the size is left out when it cannot be read. */
+export interface RotatedFile { filePath: string; size: number; modified: string; width?: number; height?: number }
+/** missing, unsupported (cannot be turned without loss), secret, or io (busy, read-only). */
+export interface RotateResult { rotated: RotatedFile[]; failed: { filePath: string; code: string }[] }
 /** A file's size, for the ones listed without it. */
 export interface PictureSize { filePath: string; width: number; height: number }
 export interface FolderNode {
@@ -432,6 +436,10 @@ function written(request: Promise<AxiosResponse<unknown>>): Promise<AxiosRespons
   return request.then(res => ({ ...res, data: asWriteResult(res.data) }))
 }
 
+// Photos turned since the page opened, with their new modified time. Covers and map pins
+// know only a path, and the picture they show would otherwise stay the old way up.
+const turned = new Map<string, string>()
+
 export const mediaApi = {
   getFiles: (folderPath: string, recursive = false) =>
     api.get<MediaFile[]>('/media/files', { params: { folderPath, recursive } }),
@@ -452,6 +460,12 @@ export const mediaApi = {
   // Marks or unmarks favorites; nothing else on the files changes. Needs the `favorites` feature.
   setFavorite: (filePaths: string[], favorite: boolean) =>
     written(api.put('/media/favorite', { filePaths, favorite })),
+  // Turns photos on disk clockwise. The rest are turned when some cannot be. Needs the `rotate` feature.
+  rotate: (filePaths: string[], degrees: 90 | 270) =>
+    api.post<RotateResult>('/media/rotate', { filePaths, degrees }).then(res => {
+      for (const file of res.data.rotated) turned.set(file.filePath, file.modified)
+      return res
+    }),
   getScanProgress: () =>
     api.get<ScanProgress>('/media/scan-progress'),
   folderExists: (folderPath: string) =>
@@ -493,11 +507,13 @@ export const mediaApi = {
   // For a video, time (seconds) picks the frame instead of the cover.
   // version (the file's modified time) tells the browser the picture behind this address
   // cannot change, so it need not ask again.
-  getThumbnailUrl: (filePath: string, maxSize?: number, time?: number | null, version?: string) =>
-    withAccessKey(
+  getThumbnailUrl: (filePath: string, maxSize?: number, time?: number | null, version?: string) => {
+    const known = version || turned.get(filePath)
+    return withAccessKey(
       `${API_ORIGIN}/api/media/thumbnail?filePath=${encodeURIComponent(filePath)}` +
       (maxSize ? `&maxSize=${maxSize}` : '') + frameParam(time) +
-      (version ? `&v=${encodeURIComponent(version)}` : '')),
+      (known ? `&v=${encodeURIComponent(known)}` : ''))
+  },
 
   // Stream — for video playback, supports HTTP Range (seeking)
   getStreamUrl: (filePath: string) =>

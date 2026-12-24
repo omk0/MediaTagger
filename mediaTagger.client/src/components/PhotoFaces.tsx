@@ -30,6 +30,7 @@ export function PhotoFaces({ roots, file, people, allPeople, onAddPerson }: Prop
   const [loading, setLoading] = useState(false)
   const [naming, setNaming] = useState<{ face: FileFace; anchor: HTMLElement } | null>(null)
   // Tags changing can settle or reopen faces, so they are part of what is asked for.
+  // So is the modified time: turning the photo moves the faces on it.
   const peopleKey = people.join('\n')
 
   useEffect(() => { setFaces(null) }, [file.filePath])
@@ -43,7 +44,7 @@ export function PhotoFaces({ roots, file, people, allPeople, onAddPerson }: Prop
       .catch(() => { if (!cancelled) setFaces([]) })
       .finally(() => { if (!cancelled) setLoading(false) })
     return () => { cancelled = true }
-  }, [roots, file.filePath, peopleKey])
+  }, [roots, file.filePath, file.modified, peopleKey])
 
   const update = (faceId: number, patch: Partial<FileFace>) =>
     setFaces(prev => prev?.map(f => (f.faceId === faceId ? { ...f, ...patch } : f)) ?? prev)

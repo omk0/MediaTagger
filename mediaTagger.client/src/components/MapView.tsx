@@ -102,7 +102,7 @@ function ClusterLayer({ files, onMarkerClick }: ClusterLayerProps) {
     })
     const markers = files.map(file => {
       const coords = file.tags.coordinates!
-      const thumbUrl = mediaApi.getThumbnailUrl(file.filePath, THUMB_SIZE_SMALL)
+      const thumbUrl = mediaApi.getThumbnailUrl(file.filePath, THUMB_SIZE_SMALL, null, file.modified)
       const marker = L.marker([coords.lat, coords.lng], {
         icon: createThumbnailIcon(thumbUrl), thumbnailUrl: thumbUrl
       } as any)

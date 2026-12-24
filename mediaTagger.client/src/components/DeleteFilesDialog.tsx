@@ -77,7 +77,7 @@ export function DeleteFilesDialog({ files, onCancel, onDeleted, beforeDelete, ch
         <Box sx={{ display: 'flex', gap: 0.5, mb: 1.5, flexWrap: 'wrap' }}>
           {files?.slice(0, PREVIEW_COUNT).map(f => (
             <Box key={f.filePath} sx={{ width: 56, height: 42, borderRadius: 0.5, overflow: 'hidden' }}>
-              <Thumbnail src={mediaApi.getThumbnailUrl(f.filePath, THUMB_SIZE_SMALL)}
+              <Thumbnail src={mediaApi.getThumbnailUrl(f.filePath, THUMB_SIZE_SMALL, null, f.modified)}
                 alt={f.fileName} type={f.type} iconSize={16} />
             </Box>
           ))}

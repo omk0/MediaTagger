@@ -43,9 +43,12 @@ public static class ApiFeatures
     /// <summary>Folders encrypted behind a password: <c>/api/secret</c>, and <c>secret</c> in the folder tree.</summary>
     public const string SecretFolders = "secret-folders";
 
+    /// <summary>Turning photos by quarters on disk: <c>POST /api/media/rotate</c>.</summary>
+    public const string Rotate = "rotate";
+
     public static readonly string[] All =
     {
         Recaps, UnnamedFaces, GroupRules, GroupRulesReapply, FaceRejections, FaceRescan, Favorites,
-        PlacesNearest, Backup, ThumbnailCache, PictureSizes, Duplicates, Upload, RemoveGroups, SecretFolders
+        PlacesNearest, Backup, ThumbnailCache, PictureSizes, Duplicates, Upload, RemoveGroups, SecretFolders, Rotate
     };
 }

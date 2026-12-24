@@ -17,9 +17,10 @@ public class MediaController : ControllerBase
     private readonly PictureSizeReader _sizes;
     private readonly MediaTrash _trash;
     private readonly MediaUpload _upload;
+    private readonly MediaRotate _rotate;
 
     public MediaController(FileSystemService fs, TagsService tags, ThumbnailService thumbnails, ScanProgress progress,
-        MediaRename rename, PictureSizeReader sizes, MediaTrash trash, MediaUpload upload)
+        MediaRename rename, PictureSizeReader sizes, MediaTrash trash, MediaUpload upload, MediaRotate rotate)
     {
         _fs = fs;
         _tags = tags;
@@ -29,6 +30,7 @@ public class MediaController : ControllerBase
         _sizes = sizes;
         _trash = trash;
         _upload = upload;
+        _rotate = rotate;
     }
 
     [HttpGet("files")]
@@ -92,6 +94,17 @@ public class MediaController : ControllerBase
         var existing = request.FilePaths.Where(System.IO.File.Exists).ToList();
         if (existing.Count == 0) return BadRequest("None of the files exist");
         return Ok(_tags.SetFavorite(existing, request.Favorite));
+    }
+
+    /// <summary>
+    /// Turns photos on disk clockwise by quarters, without loss of quality. Files that could
+    /// not be turned come back with the reason; the rest are turned all the same.
+    /// </summary>
+    [HttpPost("rotate")]
+    public ActionResult<RotateResult> Rotate([FromBody] RotateRequest request)
+    {
+        if (request.Degrees is not (90 or 180 or 270)) return BadRequest("Degrees must be 90, 180 or 270");
+        return Ok(_rotate.Rotate(request.FilePaths, request.Degrees));
     }
 
     /// <summary>How far the running scan has got, for the indexing bar.</summary>
@@ -275,8 +288,9 @@ public class MediaController : ControllerBase
         catch { return NotFound(); }
 
         var etag = new EntityTagHeaderValue($"\"{info.Length:x}-{info.LastWriteTimeUtc.Ticks:x}\"");
-        // Without a version a revisit asks again (a 304 if nothing changed); with one it does not ask at all.
-        Response.Headers.CacheControl = immutable ? "private, max-age=31536000, immutable" : "private, max-age=86400";
+        // Without a version a revisit asks again (a 304 if nothing changed), or a photo turned since
+        // would be shown the old way up; with one it does not ask at all.
+        Response.Headers.CacheControl = immutable ? "private, max-age=31536000, immutable" : "private, no-cache";
         return PhysicalFile(path, contentType, lastModified: info.LastWriteTimeUtc, entityTag: etag);
     }
 
