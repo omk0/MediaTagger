@@ -42,7 +42,7 @@ const TEXT_AUTOSAVE_DELAY_MS = 1500
 // How many thumbnails the bulk header shows before collapsing into a count.
 const BULK_PREVIEW_COUNT = 5
 
-const PANEL_WIDTH = 340
+export const PANEL_WIDTH = 340
 /** Tallest preview in the panel: a portrait photo must leave room for the fields below it. */
 const PREVIEW_MAX_HEIGHT = 'min(320px, 40vh)'
 
@@ -191,13 +191,13 @@ function PanelFrame({ docked, open, phone, onClose, children }: {
   if (docked) {
     if (!open) return null
     return (
-      <Box sx={{ ...frame, width: phone ? '100%' : PANEL_WIDTH, flexShrink: 0, overflowY: 'auto' }}>
+      <Box className="mt-panel" sx={{ ...frame, width: phone ? '100%' : PANEL_WIDTH, flexShrink: 0, overflowY: 'auto' }}>
         {children}
       </Box>
     )
   }
   return (
-    <Drawer anchor="right" open={open} onClose={onClose} variant="persistent"
+    <Drawer anchor="right" open={open} onClose={onClose} variant="persistent" PaperProps={{ className: 'mt-panel' }}
       sx={{ '& .MuiDrawer-paper': { ...frame, width: phone ? '100%' : PANEL_WIDTH } }}>
       {children}
     </Drawer>

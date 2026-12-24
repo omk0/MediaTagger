@@ -11,6 +11,8 @@ import { useFeature } from '../useFeature'
 import { ServerConnect } from './ServerConnect'
 import { TagField } from './TagFields'
 import { usePhoneLayout } from '../hooks/usePhoneLayout'
+import { setLook, useLook } from '../hooks/useLook'
+import { LOOKS, Look } from '../utils/look'
 
 const VIDEO_MODES: { value: VideoFaceMode; label: string; hint: string }[] = [
   { value: 'Frames', label: 'Усе відео', hint: 'Кадр кожні ~2 с, до 16 на відео. Знаходить і тих, хто з\'являється посередині.' },
@@ -34,6 +36,7 @@ export function SettingsDialog({ open, settings, people, onChange, onClose, onOp
   const videoFaces = settings.videoFaces ?? 'Frames'
   // A long page of options; on a phone it gets the whole screen rather than a narrow card.
   const phone = usePhoneLayout()
+  const look = useLook()
   const [device, setDevice] = useState<FaceDeviceInfo | null>(null)
   const [checkingDevice, setCheckingDevice] = useState(false)
   // The slider moves freely; only where it is let go is saved, since each save restarts the scan.
@@ -102,6 +105,33 @@ export function SettingsDialog({ open, settings, people, onChange, onClose, onOp
     <Dialog open={open} onClose={onClose} maxWidth="xs" fullWidth fullScreen={phone}>
       <DialogTitle>Налаштування</DialogTitle>
       <DialogContent>
+        <Typography variant="subtitle2" gutterBottom>Вигляд</Typography>
+        <RadioGroup value={look.look} onChange={e => setLook({ look: e.target.value as Look })}>
+          {LOOKS.map(option => (
+            <FormControlLabel key={option.value} value={option.value} control={<Radio size="small" />}
+              sx={{ alignItems: 'flex-start', mb: 1, '& .MuiRadio-root': { pt: 0.25 } }}
+              label={
+                <Box>
+                  <Typography variant="body2">{option.label}</Typography>
+                  <Typography variant="caption" color="text.secondary" display="block" lineHeight={1.4}>
+                    {option.hint}
+                  </Typography>
+                </Box>
+              } />
+          ))}
+        </RadioGroup>
+        {/* The standard look has no light theme to switch from. */}
+        {look.look !== 'standard' && (
+          <FormControlLabel
+            control={<Switch size="small" checked={look.dark} onChange={e => setLook({ dark: e.target.checked })} />}
+            label={<Typography variant="body2">Темна тема</Typography>} />
+        )}
+        <Typography variant="caption" color="text.secondary" display="block" lineHeight={1.4} sx={{ mt: 0.5 }}>
+          Запам'ятовується на цьому пристрої: телефон і комп'ютер можуть виглядати по-різному.
+        </Typography>
+
+        <Divider sx={{ my: 2 }} />
+
         <Typography variant="subtitle2" gutterBottom>Сервер</Typography>
         <Box sx={{ mt: 1 }}>
           <ServerConnect />

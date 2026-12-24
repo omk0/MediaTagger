@@ -1,6 +1,6 @@
 import React, { useState, useEffect, useCallback, useMemo } from 'react'
 import {
-  Box, CssBaseline, ThemeProvider, createTheme, LinearProgress,
+  Box, CssBaseline, ThemeProvider, LinearProgress,
   Typography, Tabs, Tab, Divider, Button, TextField,
   Menu, MenuItem, Tooltip, IconButton, Chip, Drawer, Snackbar, Portal, useMediaQuery
 } from '@mui/material'
@@ -21,7 +21,8 @@ import SettingsIcon from '@mui/icons-material/Settings'
 import AddPhotoAlternateIcon from '@mui/icons-material/AddPhotoAlternate'
 import { FolderTreeNode } from './components/FolderTree'
 import { MediaGallery } from './components/MediaGallery'
-import { TagsSidePanel } from './components/TagsSidePanel'
+import { PANEL_WIDTH, TagsSidePanel } from './components/TagsSidePanel'
+import { GlassLens } from './components/GlassLens'
 import { SearchBar } from './components/SearchBar'
 import { MapView } from './components/MapView'
 import { LibraryPanel } from './components/LibraryPanel'
@@ -49,31 +50,14 @@ import { describeApiError } from './utils/apiErrors'
 import { GroupChange, regroup } from './utils/tagWrites'
 import { sortFiles, groupFiles, SortField, SortDir, GroupField } from './utils/mediaOrder'
 import { useElectron } from './hooks/useElectron'
+import { useLook, useMacLayout } from './hooks/useLook'
 import { notePersonRenamed, noteTagsUsed } from './hooks/useTagOrder'
+import { browserBarColor } from './utils/look'
+import { overlayContainer, themeFor } from './theme'
+import { TAB_BAR_HEIGHT } from './theme/shared'
 
-/**
- * Where dialogs, menus and tooltips are attached. A fullscreen photo shows only its
- * own element, so anything put on <body> then would sit unseen behind it — the
- * delete, rename and move dialogs the viewer opens included.
- */
-const overlayContainer = () => (document.fullscreenElement as HTMLElement | null) ?? document.body
-
-const darkTheme = createTheme({
-  palette: {
-    mode: 'dark',
-    primary: { main: '#2196f3' },
-    background: { default: '#0f0f0f', paper: '#1a1a1a' }
-  },
-  shape: { borderRadius: 8 },
-  typography: { fontFamily: '"Inter", "Roboto", sans-serif' },
-  components: {
-    MuiModal: { defaultProps: { container: overlayContainer } },
-    MuiPopover: { defaultProps: { container: overlayContainer } },
-    MuiPopper: { defaultProps: { container: overlayContainer } }
-  }
-})
-
-// The tabs along the top, in order. A phone has room for the icons only.
+// The tabs in order, along the top or, in the iOS looks, the bottom. On top a phone has
+// room for the icons only.
 const VIEWS = [
   { label: 'Галерея', icon: <PhotoLibraryIcon fontSize="small" /> },
   { label: 'Бібліотека', icon: <CollectionsIcon fontSize="small" /> },
@@ -86,6 +70,7 @@ const VIEWS = [
 // Opened from the sidebar rather than a tab: it is for tidying up now and then, and a
 // phone's row of tabs has no room for a seventh.
 const DUPLICATES_VIEW = VIEWS.length
+const DUPLICATES = { label: 'Дублікати', icon: <FileCopyIcon fontSize="small" /> }
 
 const MAX_RECENT = 8
 const NO_FILES: MediaFile[] = []
@@ -155,7 +140,7 @@ function SidebarFrame({ docked, open, onClose, children }: {
 }) {
   if (docked) {
     return (
-      <Box sx={{
+      <Box className="mt-sidebar" sx={{
         width: 240, flexShrink: 0, bgcolor: 'background.paper',
         borderRight: '1px solid', borderColor: 'divider',
         display: 'flex', flexDirection: 'column'
@@ -168,7 +153,7 @@ function SidebarFrame({ docked, open, onClose, children }: {
     // Kept mounted so the folder tree remembers what was expanded between openings.
     // No elevation tint: the same colour as the docked sidebar.
     <Drawer open={open} onClose={onClose} ModalProps={{ keepMounted: true }}
-      PaperProps={{ sx: { width: 280, maxWidth: '85vw', backgroundImage: 'none' } }}>
+      PaperProps={{ className: 'mt-sidebar', sx: { width: 280, maxWidth: '85vw', backgroundImage: 'none' } }}>
       {children}
     </Drawer>
   )
@@ -207,8 +192,14 @@ export default function App() {
   const [uploadFolder, setUploadFolder] = useState<string | null>(null)
   // Below md the sidebar is a drawer, open only while a folder is being picked.
   // App sets up the theme itself, so it reads the breakpoints from it directly.
-  const compact = useMediaQuery(darkTheme.breakpoints.down('md'), { noSsr: true })
-  const phone = useMediaQuery(darkTheme.breakpoints.down('sm'), { noSsr: true })
+  const look = useLook()
+  const ios = look.look !== 'standard'
+  const mac = useMacLayout()
+  // The bars of iOS 26 float over the page instead of taking a strip of it.
+  const floating = look.look === 'ios26' && !mac
+  const theme = themeFor(look, mac)
+  const compact = useMediaQuery(theme.breakpoints.down('md'), { noSsr: true })
+  const phone = useMediaQuery(theme.breakpoints.down('sm'), { noSsr: true })
   const [navOpen, setNavOpen] = useState(false)
   // Browsing a folder includes everything below it unless the user says otherwise.
   const [recursive, setRecursive] = useState(true)
@@ -235,6 +226,10 @@ export default function App() {
   const [favoriteError, setFavoriteError] = useState('')
   // People copied in a tags panel, to paste onto the next photos: beside the gallery or in the viewer.
   const [copiedPeople, setCopiedPeople] = useState<string[]>([])
+
+  useEffect(() => {
+    document.querySelector('meta[name="theme-color"]')?.setAttribute('content', browserBarColor(look))
+  }, [look])
 
   // Only poll while a load is in flight. The first scan of a large library reads
   // metadata from every file and takes seconds; cached ones finish before the first
@@ -724,11 +719,34 @@ export default function App() {
   const searchBar = <SearchBar key={searchBarKey} allTags={allTags} roots={libraryRoots} onSearch={handleSearch}
     favorites={favorites} />
 
+  // Icons share a phone's width evenly; a little wider, the tabs scroll rather than push
+  // anything off the screen. The bar of iOS has every icon over its name, on a phone too.
+  const viewTabs = (
+    <Tabs value={tab === DUPLICATES_VIEW ? false : tab} onChange={(_, v) => setTab(v)} sx={{ minHeight: 44, flex: phone ? 1 : undefined }}
+      variant={phone ? 'fullWidth' : compact && !ios ? 'scrollable' : 'standard'} scrollButtons={false}>
+      {VIEWS.map(view => (
+        <Tab key={view.label} icon={view.icon} iconPosition={ios ? 'top' : 'start'} aria-label={view.label}
+          label={phone && !ios ? undefined : view.label}
+          sx={{ minHeight: 44, py: 0, minWidth: phone ? 0 : undefined }} />
+      ))}
+    </Tabs>
+  )
+  // The gallery keeps the panel open with nothing selected; the other tabs only for a selection.
+  const panelOpen = selection.length > 0 || (!compact && tab === 0)
+  // With the margins it has in the look where it is a pane of its own.
+  const panelRoom = PANEL_WIDTH + (floating ? 16 : 0)
+  // On macOS 26 the photos go on under the toolbar. While a folder is read, its progress is there instead.
+  const under = mac && look.look === 'ios26' && tab === 0 && !scan
+  const viewTitle = tab === DUPLICATES_VIEW ? 'Дублікати'
+    : tab !== 0 ? VIEWS[tab].label
+      : isSearching ? 'Результати пошуку'
+        : normalizeFolder(currentFolder).split(/[\\/]/).pop() || VIEWS[0].label
+
   if (access !== 'ready') {
     return (
-      <ThemeProvider theme={darkTheme}>
-        <CssBaseline />
-        <Box sx={{
+      <ThemeProvider theme={theme}>
+        <CssBaseline enableColorScheme={ios} />
+        <Box className="mt-gate" sx={{
           height: '100vh', display: 'flex', alignItems: 'center', justifyContent: 'center',
           bgcolor: 'background.default', p: 2
         }}>
@@ -768,25 +786,45 @@ export default function App() {
   }
 
   return (
-    <ThemeProvider theme={darkTheme}>
-      <CssBaseline />
-      <Box sx={{
+    <ThemeProvider theme={theme}>
+      <CssBaseline enableColorScheme={ios} />
+      <Box className="mt-app" sx={{
         display: 'flex', height: '100vh', overflow: 'hidden', bgcolor: 'background.default',
+        pb: ios && !floating && !mac ? `${TAB_BAR_HEIGHT}px` : undefined,
         // A phone's vh counts the space under its address bar, which cut off the bottom.
         '@supports (height: 100dvh)': { height: '100dvh' }
       }}>
 
         {/* Sidebar */}
         <SidebarFrame docked={!compact} open={navOpen} onClose={() => setNavOpen(false)}>
-          <Box sx={{ p: 1.5, display: 'flex', alignItems: 'center', gap: 1, borderBottom: '1px solid', borderColor: 'divider' }}>
+          <Box className="mt-nav" sx={{ p: 1.5, display: 'flex', alignItems: 'center', gap: 1, borderBottom: '1px solid', borderColor: 'divider' }}>
             <PhotoLibraryIcon sx={{ color: 'primary.main', fontSize: 20 }} />
-            <Typography variant="subtitle2" fontWeight={700} sx={{ flex: 1 }}>MediaTagger</Typography>
+            <Typography className="mt-nav-title" variant="subtitle2" fontWeight={700} sx={{ flex: 1 }}>MediaTagger</Typography>
             <Tooltip title="Налаштування">
               <IconButton size="small" onClick={() => setSettingsOpen(true)} sx={{ color: 'text.secondary' }}>
                 <SettingsIcon fontSize="small" />
               </IconButton>
             </Tooltip>
           </Box>
+
+          {/* On a Mac the views are a list here. What one of the folders shows is the gallery, so with
+              a folder open that row is the chosen one, not the gallery's. */}
+          {mac && (
+            <Box className="mt-views" component="nav">
+              <Typography className="mt-heading">Фототека</Typography>
+              {[...VIEWS, ...(duplicates && libraryRoots.length > 0 ? [DUPLICATES] : [])].map((view, i) => {
+                const chosen = tab === i && (i !== 0 || isSearching || !currentFolder)
+                return (
+                  <Button key={view.label} className={chosen ? 'mt-row mt-on' : 'mt-row'} fullWidth size="small" variant="text"
+                    startIcon={view.icon} aria-current={tab === i ? 'page' : undefined}
+                    onClick={() => { setTab(i); setNavOpen(false) }} sx={{ justifyContent: 'flex-start' }}>
+                    {view.label}
+                  </Button>
+                )
+              })}
+              <Typography className="mt-heading">Папки</Typography>
+            </Box>
+          )}
 
           <Box sx={{ p: 1, display: 'flex', flexDirection: 'column', gap: 0.5 }}>
             {!remoteHides('select-library-folder', apiIsLocal) && (
@@ -805,7 +843,7 @@ export default function App() {
               }} />
             {settings.recentFolders.length > 0 && (
               <>
-                <Button fullWidth variant="text" size="small"
+                <Button className="mt-row" fullWidth variant="text" size="small"
                   startIcon={<HistoryIcon />}
                   onClick={e => setRecentAnchor(e.currentTarget)}
                   sx={{ justifyContent: 'flex-start', fontSize: '0.75rem', color: 'text.secondary' }}>
@@ -829,9 +867,9 @@ export default function App() {
             )}
           </Box>
 
-          {duplicates && libraryRoots.length > 0 && (
+          {!mac && duplicates && libraryRoots.length > 0 && (
             <Box sx={{ px: 1, pb: 0.5 }}>
-              <Button fullWidth size="small" variant="text" startIcon={<FileCopyIcon />}
+              <Button className={tab === DUPLICATES_VIEW ? 'mt-row mt-on' : 'mt-row'} fullWidth size="small" variant="text" startIcon={<FileCopyIcon />}
                 onClick={() => { setTab(DUPLICATES_VIEW); setNavOpen(false) }}
                 sx={{
                   justifyContent: 'flex-start', fontSize: '0.75rem',
@@ -846,7 +884,7 @@ export default function App() {
             <Box sx={{ px: 1, pb: 0.5, display: 'flex', flexDirection: 'column', gap: 0.25 }}>
               {libraryRoots.map(folder => (
                 <Box key={folderKey(folder)} sx={{ display: 'flex', alignItems: 'center', gap: 0.5 }}>
-                  <Button fullWidth size="small" variant="text"
+                  <Button className="mt-row" fullWidth size="small" variant="text"
                     onClick={() => { openFolder(folder); setNavOpen(false) }}
                     sx={{
                       justifyContent: 'flex-start', fontSize: '0.75rem', minWidth: 0,
@@ -890,10 +928,16 @@ export default function App() {
             </Box>
           )}
 
-          <Box sx={{ flex: 1, overflowY: 'auto', py: 0.5 }}>
+          <Box className={mac && (tab !== 0 || isSearching) ? 'mt-dim' : undefined} sx={{ flex: 1, overflowY: 'auto', py: 0.5 }}>
             {folderTree ? (
               <FolderTreeNode node={folderTree} selectedPath={currentFolder}
-                onSelect={path => { setCurrentFolder(path); loadFiles(path); setNavOpen(false) }}
+                onSelect={path => {
+                  setCurrentFolder(path)
+                  loadFiles(path)
+                  setNavOpen(false)
+                  // The map shows the folder too; from any other view the list leads to its photos.
+                  if (mac && VIEWS[tab]?.label !== 'Мапа') setTab(0)
+                }}
                 onRename={node => setRenameTarget({ path: node.path, name: node.name, kind: 'folder' })}
                 onMove={node => setMoveTarget({ path: node.path, name: node.name, kind: 'folder' })}
                 onSort={node => setSortFolder({ path: node.path, name: node.name })} />
@@ -906,33 +950,26 @@ export default function App() {
         </SidebarFrame>
 
         {/* Main */}
-        <Box sx={{ flex: 1, display: 'flex', flexDirection: 'column', overflow: 'hidden' }}>
-          <Box sx={{ display: 'flex', alignItems: 'center', borderBottom: '1px solid',
-            borderColor: 'divider', bgcolor: 'background.paper' }}>
+        <Box sx={{ flex: 1, display: 'flex', flexDirection: 'column', overflow: 'hidden', position: 'relative' }}>
+          <Box className={under ? 'mt-nav mt-under' : 'mt-nav'} sx={{ display: 'flex', alignItems: 'center', borderBottom: '1px solid',
+            borderColor: 'divider', bgcolor: 'background.paper', right: under && panelOpen ? panelRoom : 0 }}>
             {compact && (
               <IconButton aria-label="Папки" onClick={() => setNavOpen(true)} sx={{ mx: 0.5 }}>
                 <MenuIcon />
               </IconButton>
             )}
-            {/* Icons share a phone's width evenly; a little wider, the tabs scroll
-                rather than push anything off the screen. */}
-            <Tabs value={tab === DUPLICATES_VIEW ? false : tab} onChange={(_, v) => setTab(v)} sx={{ minHeight: 44, flex: phone ? 1 : undefined }}
-              variant={phone ? 'fullWidth' : compact ? 'scrollable' : 'standard'} scrollButtons={false}>
-              {VIEWS.map(view => (
-                <Tab key={view.label} icon={view.icon} iconPosition="start" aria-label={view.label}
-                  label={phone ? undefined : view.label}
-                  sx={{ minHeight: 44, py: 0, minWidth: phone ? 0 : undefined }} />
-              ))}
-            </Tabs>
-            {!compact && <Divider orientation="vertical" flexItem sx={{ mx: 1 }} />}
-            {tab === 0 && !compact && (
+            {!ios && viewTabs}
+            {ios && <Typography className="mt-nav-title" component="h1">{viewTitle}</Typography>}
+            {mac && tab === 0 && searchBar}
+            {!compact && !ios && <Divider orientation="vertical" flexItem sx={{ mx: 1 }} />}
+            {tab === 0 && !compact && !ios && (
               <Box sx={{ flex: 1 }}>
                 {searchBar}
               </Box>
             )}
           </Box>
-          {/* Beside the tabs a narrow screen has no room left for it */}
-          {tab === 0 && compact && searchBar}
+          {/* Beside the tabs a narrow screen has no room left for it; iOS keeps it under the title */}
+          {tab === 0 && (compact || ios) && !floating && !mac && searchBar}
 
           {/* Indexing progress — the first scan of a folder is the slow one */}
           {scan && (
@@ -955,36 +992,37 @@ export default function App() {
             </Box>
           )}
 
-          <Box sx={{ flex: 1, overflow: 'hidden', display: 'flex' }}>
+          <Box sx={{ flex: 1, overflow: 'hidden', display: 'flex', position: 'relative' }}>
             {/* On a desktop screen the tags panel is a column beside the content, so it
                 takes its own room. Narrower, it slides in over the content: beside the
                 gallery on a tablet, covering it on a phone, which keeps the gallery's
                 place in the scroll for when the panel closes. */}
             <Box sx={{ flex: 1, minWidth: 0, overflow: 'auto', transition: 'margin-right 0.2s',
-              mr: selection.length > 0 && compact && !phone ? '340px' : 0 }}>
+              mr: selection.length > 0 && compact && !phone ? `${panelRoom}px` : 0 }}>
 
               {/* Gallery — always mounted, hidden when not active. It fills the pane
                   and scrolls inside itself, which is what lets it draw only the
                   rows in view. */}
-              <Box sx={{ display: tab === 0 ? 'flex' : 'none', flexDirection: 'column', height: '100%' }}>
-                {currentFolder && (
-                  <Box sx={{ px: 2, pt: 1, display: 'flex', alignItems: 'center', gap: 1, flexShrink: 0 }}>
-                    <Typography variant="caption" color="text.secondary" sx={{ flex: 1, minWidth: 0, wordBreak: 'break-word' }}>
-                      {isSearching
-                        ? `${searchFavorites ? 'Улюблені · ' : ''}Результати пошуку: ${files.length} файлів`
-                        : currentFolder}
-                    </Typography>
-                    {canUpload && !isSearching && (
-                      <Tooltip title="Додати фото й відео з цього пристрою в цю папку">
-                        <Button size="small" startIcon={<AddPhotoAlternateIcon />} onClick={() => setUploadFolder(currentFolder)}
-                          sx={{ flexShrink: 0, py: 0, textTransform: 'none' }}>
-                          Додати
-                        </Button>
-                      </Tooltip>
-                    )}
-                  </Box>
-                )}
+              <Box className="mt-gallery" sx={{ display: tab === 0 ? 'flex' : 'none', flexDirection: 'column', height: '100%' }}>
                 <MediaGallery
+                  under={under}
+                  header={currentFolder && (
+                    <Box sx={{ px: 2, pt: 1, display: 'flex', alignItems: 'center', gap: 1, flexShrink: 0 }}>
+                      <Typography variant="caption" color="text.secondary" sx={{ flex: 1, minWidth: 0, wordBreak: 'break-word' }}>
+                        {isSearching
+                          ? `${searchFavorites ? 'Улюблені · ' : ''}Результати пошуку: ${files.length} файлів`
+                          : currentFolder}
+                      </Typography>
+                      {canUpload && !isSearching && (
+                        <Tooltip title="Додати фото й відео з цього пристрою в цю папку">
+                          <Button size="small" startIcon={<AddPhotoAlternateIcon />} onClick={() => setUploadFolder(currentFolder)}
+                            sx={{ flexShrink: 0, py: 0, textTransform: 'none' }}>
+                            Додати
+                          </Button>
+                        </Tooltip>
+                      )}
+                    </Box>
+                  )}
                   groups={groups} orderedFiles={orderedFiles} loading={loadingFiles}
                   recursive={recursive} onRecursiveChange={handleRecursiveChange}
                   sortField={sortField} sortDir={sortDir} groupBy={groupBy}
@@ -1057,8 +1095,7 @@ export default function App() {
               // than keep its older copy, whose next save would undo those changes.
               selection={lightboxFile ? NO_FILES : selection}
               docked={!compact}
-              // The gallery keeps it open with nothing selected; the other tabs only for a selection.
-              open={selection.length > 0 || (!compact && tab === 0)}
+              open={panelOpen}
               onClose={() => setSelectedPaths([])}
               onSaved={handleTagsSaved}
               onAutoSaved={handleTagsAutoSaved}
@@ -1071,8 +1108,34 @@ export default function App() {
               copiedPeople={copiedPeople}
               onCopyPeople={setCopiedPeople}
             />
+
+            {floating && (
+              <Box className="mt-float" sx={{ right: panelOpen && !phone ? panelRoom : 0 }}>
+                <Box className="mt-tabbar" component="nav"><GlassLens />{viewTabs}</Box>
+                {tab === 0 && <Box className="mt-float-search"><GlassLens />{searchBar}</Box>}
+              </Box>
+            )}
           </Box>
         </Box>
+
+        {ios && !floating && !mac && (
+          <Box className="mt-tabbar" component="nav">
+            {/* The pictures of iOS 6 are filled with light from above, the chosen one with blue. */}
+            {look.look === 'ios6' && (
+              <svg width="0" height="0" style={{ position: 'absolute' }} aria-hidden>
+                <defs>
+                  <linearGradient id="mt-lit" x1="0" y1="0" x2="0" y2="1">
+                    <stop offset="0" stopColor="#d5ecfc" /><stop offset="1" stopColor="#2084e4" />
+                  </linearGradient>
+                  <linearGradient id="mt-unlit" x1="0" y1="0" x2="0" y2="1">
+                    <stop offset="0" stopColor="#a8a8a8" /><stop offset="1" stopColor="#6a6a6a" />
+                  </linearGradient>
+                </defs>
+              </svg>
+            )}
+            {viewTabs}
+          </Box>
+        )}
       </Box>
 
       {/* Lightbox */}

@@ -29,6 +29,11 @@ import { UnnamedFaces } from './UnnamedFaces'
 const STATUS_POLL_MS = 1500
 const CARD_GAP = 8
 const HEADER_HEIGHT = 48
+
+/** Words a group's header can do without on a phone, where it still has to fit in one line. */
+const WideOnly = ({ children }: { children: string }) => (
+  <Box component="span" sx={{ display: { xs: 'none', sm: 'inline' }, whiteSpace: 'pre' }}>{children}</Box>
+)
 // Card plus the filename under it, and a little air before the next row.
 const CARD_ROW_HEIGHT = FACE_CARD_SIZE + 22
 const OVERSCAN_ROWS = 3
@@ -121,7 +126,12 @@ function FaceGroups({ groups, sent, header, card }: {
 
   useLayoutEffect(() => {
     if (!scroller) return
-    const measure = () => { if (scroller.clientWidth > 0) setWidth(scroller.clientWidth) }
+    // The cards have what is left inside the padding.
+    const measure = () => {
+      if (scroller.clientWidth === 0) return
+      const { paddingLeft, paddingRight } = getComputedStyle(scroller)
+      setWidth(scroller.clientWidth - parseFloat(paddingLeft) - parseFloat(paddingRight))
+    }
     measure()
     const observer = new ResizeObserver(measure)
     observer.observe(scroller)
@@ -131,7 +141,7 @@ function FaceGroups({ groups, sent, header, card }: {
   useLayoutEffect(() => { virtualizer.measure() }, [virtualizer, rows, columns])
 
   return (
-    <Box ref={setScroller} sx={{ flex: 1, minHeight: 0, overflowY: 'auto', px: 2, pt: 1 }}>
+    <Box className="mt-scroll" ref={setScroller} sx={{ flex: 1, minHeight: 0, overflowY: 'auto', px: 2, pt: 1 }}>
       <div style={{ height: virtualizer.getTotalSize(), position: 'relative', width: '100%' }}>
         {virtualizer.getVirtualItems().map(virtualRow => {
           const row = rows[virtualRow.index]
@@ -624,21 +634,23 @@ export function FacesPanel({
                 return (
                   <Box sx={{ display: 'flex', alignItems: 'center', gap: 1, height: HEADER_HEIGHT }}>
                     {cover && <FaceAvatar filePath={cover.filePath} box={cover} size={32} />}
-                    <Typography variant="subtitle2" fontWeight={600}>{group.person}</Typography>
-                    <Typography variant="caption" color="text.secondary">
-                      можливо ще на {remaining} фото
+                    <Typography variant="subtitle2" fontWeight={600} noWrap sx={{ minWidth: 0 }}>{group.person}</Typography>
+                    <Typography variant="caption" color="text.secondary" noWrap sx={{ minWidth: 0, flexShrink: 99 }}>
+                      <WideOnly>можливо ще на </WideOnly>{remaining} фото
                     </Typography>
                     <Box sx={{ flex: 1 }} />
                     <Button size="small" color="inherit" onClick={() => reject(group.person, group.items)}
-                      sx={{ color: 'text.secondary' }}>
-                      Відхилити всі
+                      sx={{ color: 'text.secondary', flexShrink: 0 }}>
+                      Відхилити<WideOnly> всі</WideOnly>
                     </Button>
                     <Tooltip title="Лише збіги з високою схожістю (зелена рамка); решту перевірте поштучно">
-                      <span>
+                      <span style={{ flexShrink: 0 }}>
                         <Button size="small" variant="outlined" startIcon={<DoneAllIcon />}
                           disabled={confident.length === 0}
-                          onClick={() => accept(group.person, confident)}>
-                          Додати на впевнені ({confident.length})
+                          onClick={() => accept(group.person, confident)}
+                          sx={{ '& .MuiButton-startIcon': { display: { xs: 'none', sm: 'inherit' } } }}>
+                          {/* One piece, or the button drops the space before the number. */}
+                          <span>Додати<WideOnly> на впевнені</WideOnly> ({confident.length})</span>
                         </Button>
                       </span>
                     </Tooltip>

@@ -1,5 +1,6 @@
 import type { MediaFile } from '../api/client'
 import type { FileGroup } from './mediaOrder'
+import type { GallerySpacing } from './look'
 
 // Rectangular tiles keep this shape at every window size — widening the window adds
 // columns rather than stretching the previews. A picture whose own shape is not known
@@ -13,6 +14,7 @@ const TILE_MIN_WIDTH_PHONE = 100
 export const GRID_GAP = 8
 export const GRID_PADDING = 16
 export const GROUP_HEADER_HEIGHT = 48
+const DEFAULT_SPACING: GallerySpacing = { gap: GRID_GAP, padding: GRID_PADDING, header: GROUP_HEADER_HEIGHT, end: 0 }
 
 // Rows in the original proportions aim for this height and miss it by what it takes to
 // fill the width.
@@ -56,6 +58,10 @@ export interface LayoutOptions {
   phone: boolean
   /** Set for tiles in the pictures' own proportions: width over height, or null when not known. */
   ratioOf?: ((file: MediaFile) => number | null) | null
+  /** Room between and around the tiles; the iOS looks have less of it. */
+  spacing?: GallerySpacing
+  /** Kept clear over the first row, for bars the photos go under. */
+  above?: number
 }
 
 export function tileMinWidth(phone: boolean): number {
@@ -63,35 +69,36 @@ export function tileMinWidth(phone: boolean): number {
 }
 
 /** Every row's place and height, worked out before a single picture has loaded. */
-export function layoutGallery(groups: FileGroup[], { width, phone, ratioOf }: LayoutOptions): GalleryLayout {
-  const inner = width - 2 * GRID_PADDING
+export function layoutGallery(groups: FileGroup[], { width, phone, ratioOf, spacing = DEFAULT_SPACING, above = 0 }: LayoutOptions): GalleryLayout {
+  const { gap, padding, header, end } = spacing
+  const inner = width - 2 * padding
   // Not measured yet: rows for no width would be thrown away a moment later.
   if (inner <= 0) return { rows: [], height: 0, columns: 0 }
 
   const minWidth = tileMinWidth(phone)
-  const columns = ratioOf ? 0 : Math.max(1, Math.floor((inner + GRID_GAP) / (minWidth + GRID_GAP)))
-  const tileHeight = columns ? Math.round((inner - GRID_GAP * (columns - 1)) / columns / TILE_ASPECT) : 0
+  const columns = ratioOf ? 0 : Math.max(1, Math.floor((inner + gap) / (minWidth + gap)))
+  const tileHeight = columns ? Math.round((inner - gap * (columns - 1)) / columns / TILE_ASPECT) : 0
 
   const rows: GalleryRow[] = []
   // A heading brings its own space above.
-  let top = groups[0]?.label ? 0 : GRID_PADDING
+  let top = above + (groups[0]?.label ? 0 : padding)
   for (const group of groups) {
     if (group.label) {
       rows.push({
-        kind: 'header', key: `h:${group.label}`, group, top, height: GROUP_HEADER_HEIGHT, size: GROUP_HEADER_HEIGHT
+        kind: 'header', key: `h:${group.label}`, group, top, height: header, size: header
       })
-      top += GROUP_HEADER_HEIGHT
+      top += header
     }
     const lines = ratioOf
-      ? justify(group.files, ratioOf, inner, phone ? ROW_HEIGHT_PHONE : ROW_HEIGHT)
+      ? justify(group.files, ratioOf, inner, phone ? ROW_HEIGHT_PHONE : ROW_HEIGHT, gap)
       : inColumns(group.files, columns, tileHeight)
     for (const line of lines) {
-      const size = line.height + GRID_GAP
+      const size = line.height + gap
       rows.push({ kind: 'tiles', key: `t:${line.files[0].filePath}`, top, size, ...line })
       top += size
     }
   }
-  return { rows, height: top + GRID_PADDING, columns }
+  return { rows, height: top + padding + end, columns }
 }
 
 interface Line { files: MediaFile[]; height: number; widths?: number[] }
@@ -107,7 +114,7 @@ function inColumns(files: MediaFile[], columns: number, height: number): Line[] 
  * is as wide as its picture is at that height, so nothing is cropped.
  */
 function justify(
-  files: MediaFile[], ratioOf: (file: MediaFile) => number | null, inner: number, target: number
+  files: MediaFile[], ratioOf: (file: MediaFile) => number | null, inner: number, target: number, gap: number
 ): Line[] {
   const widest = Math.max(MIN_RATIO, Math.min(MAX_RATIO, inner / (target * MIN_ROW_SHARE)))
   const lines: Line[] = []
@@ -115,13 +122,13 @@ function justify(
   let ratios: number[] = []
   let sum = 0
   /** Height at which `count` tiles with these proportions fill the width exactly. */
-  const fill = (count: number, total: number) => (inner - GRID_GAP * (count - 1)) / total
+  const fill = (count: number, total: number) => (inner - gap * (count - 1)) / total
 
   const close = (count: number, height: number, full: boolean) => {
     const rounded = Math.max(1, Math.round(height))
     lines.push({
       files: files.slice(start, start + count), height: rounded,
-      widths: tileWidths(ratios.slice(0, count), height, full ? inner : null)
+      widths: tileWidths(ratios.slice(0, count), height, gap, full ? inner : null)
     })
     start += count
     ratios = ratios.slice(count)
@@ -152,7 +159,7 @@ function justify(
 }
 
 /** Whole pixels, so tiles are sharp; with a width to fill, they add up to it exactly. */
-function tileWidths(ratios: number[], height: number, inner: number | null): number[] {
+function tileWidths(ratios: number[], height: number, gap: number, inner: number | null): number[] {
   const widths: number[] = []
   let edge = 0
   let placed = 0
@@ -163,7 +170,7 @@ function tileWidths(ratios: number[], height: number, inner: number | null): num
     placed = Math.round(edge)
   }
   if (inner !== null && widths.length > 0)
-    widths[widths.length - 1] += Math.round(inner) - GRID_GAP * (widths.length - 1) - placed
+    widths[widths.length - 1] += Math.round(inner) - gap * (widths.length - 1) - placed
   return widths
 }
 
@@ -187,8 +194,10 @@ function rowAt(rows: GalleryRow[], offset: number): number {
 }
 
 /** The picture to hold on to while rows around it change, or null at the very top. */
-export function anchorAt(rows: GalleryRow[], scrollTop: number): GalleryAnchor | null {
-  if (scrollTop <= 0 || rows.length === 0) return null
+export function anchorAt(rows: GalleryRow[], scrolled: number, above = 0): GalleryAnchor | null {
+  if (scrolled <= 0 || rows.length === 0) return null
+  // What lies under the bars is not in view.
+  const scrollTop = scrolled + above
   for (let i = rowAt(rows, scrollTop); i < rows.length; i++) {
     const row = rows[i]
     // Mostly scrolled past, it is not what is being looked at.
@@ -200,10 +209,10 @@ export function anchorAt(rows: GalleryRow[], scrollTop: number): GalleryAnchor |
 }
 
 /** Where to scroll so the anchor stands where it did, or null when it is not listed. */
-export function scrollTopFor(rows: GalleryRow[], anchor: GalleryAnchor): number | null {
+export function scrollTopFor(rows: GalleryRow[], anchor: GalleryAnchor, above = 0): number | null {
   const row = rows[rowOf(rows, anchor.path)]
   if (!row) return null
-  return Math.max(0, Math.round(row.top - (anchor.offset >= 0 ? anchor.offset : anchor.offset * row.height)))
+  return Math.max(0, Math.round(row.top - above - (anchor.offset >= 0 ? anchor.offset : anchor.offset * row.height)))
 }
 
 /** Index of the row a file is in, or -1. */

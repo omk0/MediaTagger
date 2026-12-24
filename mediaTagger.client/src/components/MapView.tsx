@@ -233,7 +233,8 @@ export function MapView({ roots, refreshKey, active, onShowInApp, closeViewerOnO
   return (
     <Box sx={{ height: '100%', position: 'relative' }}>
       <Paper elevation={2} sx={{
-        position: 'absolute', top: 10, left: 10, zIndex: 1000,
+        // Beside the zoom buttons, which are in the corner.
+        position: 'absolute', top: 10, left: 54, maxWidth: 'calc(100% - 64px)', zIndex: 1000,
         px: 1.5, py: 0.5, borderRadius: 2,
         bgcolor: 'background.paper', border: '1px solid', borderColor: 'divider'
       }}>

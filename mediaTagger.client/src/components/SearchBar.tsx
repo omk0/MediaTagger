@@ -11,6 +11,8 @@ import FavoriteBorderIcon from '@mui/icons-material/FavoriteBorder'
 import { SearchRequest } from '../api/client'
 import { FAVORITE_COLOR } from './FavoriteButton'
 import { TagsField } from './TagFields'
+import { GlassLens } from './GlassLens'
+import { useMacLayout } from '../hooks/useLook'
 
 interface Props {
   allTags: { people: string[]; groups: string[]; albums: string[] }
@@ -21,6 +23,8 @@ interface Props {
 }
 
 export function SearchBar({ allTags, roots, onSearch, favorites = false }: Props) {
+  // In the toolbar of a Mac the field is glass itself; elsewhere it stands on some.
+  const mac = useMacLayout()
   const [query, setQuery] = useState('')
   const [filterAnchor, setFilterAnchor] = useState<null | HTMLElement>(null)
   const [filterPeople, setFilterPeople] = useState<string[]>([])
@@ -65,7 +69,8 @@ export function SearchBar({ allTags, roots, onSearch, favorites = false }: Props
   }
 
   return (
-    <Box sx={{ display: 'flex', gap: 1, alignItems: 'center', p: 1.5, borderBottom: '1px solid', borderColor: 'divider' }}>
+    <Box className="mt-search" sx={{ display: 'flex', gap: 1, alignItems: 'center', p: 1.5, borderBottom: '1px solid', borderColor: 'divider' }}>
+      {mac && <GlassLens />}
       <TextField
         size="small"
         placeholder="Пошук по тегах, іменах, місцях..."

@@ -22,6 +22,7 @@ import DriveFileMoveIcon from '@mui/icons-material/DriveFileMove'
 import { MediaFile, apiIsLocal, mediaApi, needsViewerRendition, THUMB_SIZE, THUMB_SIZE_SMALL, VIEWER_SIZE } from '../api/client'
 import { remoteHides } from '../remoteUi'
 import { Thumbnail } from './Thumbnail'
+import { GlassLens } from './GlassLens'
 import { FavoriteButton } from './FavoriteButton'
 import { useElectron } from '../hooks/useElectron'
 import { usePhoneLayout } from '../hooks/usePhoneLayout'
@@ -299,6 +300,7 @@ export function LightboxViewer({
     >
       <Fade in={!!file}>
         <Box
+          className="mt-viewer"
           ref={shellRef}
           onClick={handleBackgroundClick}
           onPointerDownCapture={e => { pressedAt.current = { x: e.clientX, y: e.clientY } }}
@@ -314,13 +316,14 @@ export function LightboxViewer({
             display: 'flex', flexDirection: 'column', alignItems: 'center'
           }}>
             {/* Top bar */}
-            <Box sx={{
+            <Box className="mt-viewer-bar" sx={{
               position: 'absolute', top: 0, left: 0, right: 0, zIndex: 10,
               // A phone's bar holds up to nine buttons; tighter spacing keeps them on one line.
               display: 'flex', alignItems: 'center', gap: phone ? 0.25 : 1, p: phone ? 1 : 1.5,
               flexWrap: phone ? 'wrap' : undefined,
               background: 'linear-gradient(rgba(0,0,0,0.75), transparent)'
             }}>
+              <GlassLens />
               <Typography variant="body2" color="white" sx={{ flex: 1 }} noWrap>
                 {file.fileName}
                 <Typography component="span" variant="caption" color="grey.400" sx={{ ml: 1 }}>
@@ -614,20 +617,22 @@ export function LightboxViewer({
 
             {/* Prev / Next */}
             {currentIndex > 0 && (
-              <IconButton onClick={goPrev} sx={{
+              <IconButton className="mt-step" onClick={goPrev} sx={{
                 position: 'absolute', left: phone ? 4 : 16, top: '50%', transform: 'translateY(-50%)',
                 bgcolor: 'rgba(0,0,0,0.5)', color: 'white',
                 '&:hover': { bgcolor: 'rgba(0,0,0,0.85)' }
               }}>
+                <GlassLens />
                 <ChevronLeftIcon sx={{ fontSize: 36 }} />
               </IconButton>
             )}
             {currentIndex < files.length - 1 && (
-              <IconButton onClick={goNext} sx={{
+              <IconButton className="mt-step" onClick={goNext} sx={{
                 position: 'absolute', right: phone ? 4 : 16, top: '50%', transform: 'translateY(-50%)',
                 bgcolor: 'rgba(0,0,0,0.5)', color: 'white',
                 '&:hover': { bgcolor: 'rgba(0,0,0,0.85)' }
               }}>
+                <GlassLens />
                 <ChevronRightIcon sx={{ fontSize: 36 }} />
               </IconButton>
             )}

@@ -230,7 +230,7 @@ function GroupList({ groups, ...rest }: {
     overscan: OVERSCAN_GROUPS
   })
   return (
-    <Box ref={setScroller} sx={{ flex: 1, minHeight: 0, overflowY: 'auto', px: { xs: 1, sm: 2 }, pt: 1.5 }}>
+    <Box className="mt-scroll" ref={setScroller} sx={{ flex: 1, minHeight: 0, overflowY: 'auto', px: { xs: 1, sm: 2 }, pt: 1.5 }}>
       <div style={{ height: virtualizer.getTotalSize(), position: 'relative' }}>
         {virtualizer.getVirtualItems().map(row => {
           const group = groups[row.index]

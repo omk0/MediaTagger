@@ -87,7 +87,7 @@ export function PlacesPanel({ roots, refreshKey, active, onTagsAdded }: Props) {
   const suggested = groups.reduce((n, g) => n + g.items.length, 0)
 
   return (
-    <Box sx={{ height: '100%', overflowY: 'auto' }}>
+    <Box className="mt-scroll" sx={{ height: '100%', overflowY: 'auto' }}>
       <Box sx={{
         px: 2, py: 1.5, borderBottom: '1px solid', borderColor: 'divider',
         display: 'flex', alignItems: 'center', gap: 1

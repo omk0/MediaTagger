@@ -27,6 +27,7 @@ export function FolderTreeNode({ node, selectedPath, onSelect, onRename, onMove,
   return (
     <Box>
       <Box
+        className={isSelected ? 'mt-row mt-on' : 'mt-row'}
         sx={{
           display: 'flex',
           alignItems: 'center',
@@ -55,8 +56,8 @@ export function FolderTreeNode({ node, selectedPath, onSelect, onRename, onMove,
           <Box sx={{ width: 20 }} />
         )}
         {expanded && hasChildren
-          ? <FolderOpenIcon fontSize="small" sx={{ mr: 0.8, color: isSelected ? 'inherit' : 'warning.main' }} />
-          : <FolderIcon fontSize="small" sx={{ mr: 0.8, color: isSelected ? 'inherit' : 'warning.main' }} />
+          ? <FolderOpenIcon className="mt-folder" fontSize="small" sx={{ mr: 0.8, color: isSelected ? 'inherit' : 'warning.main' }} />
+          : <FolderIcon className="mt-folder" fontSize="small" sx={{ mr: 0.8, color: isSelected ? 'inherit' : 'warning.main' }} />
         }
         <Typography
           variant="body2"
