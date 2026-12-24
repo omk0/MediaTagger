@@ -1,7 +1,7 @@
 import test from 'node:test'
 import assert from 'node:assert/strict'
 import type { FileTags } from '../api/client'
-import { TagWrites } from './tagWrites.ts'
+import { groupsOn, TagWrites } from './tagWrites.ts'
 
 const tags = (people: string[], groups: string[] = []): FileTags => ({ people, groups, albums: [], place: '', notes: '' })
 const settle = () => new Promise(resolve => setImmediate(resolve))
@@ -101,4 +101,13 @@ test('groups the server took off do not come back with a write that was waiting'
   stop()
   writes.regrouped(change)
   assert.equal(heard.length, 1)
+})
+
+test('groups of a selection are listed once, the most common first', () => {
+  const file = (filePath: string, groups: string[]) => ({ filePath, tags: tags([], groups) })
+  assert.deepEqual(groupsOn([
+    file('a', ['Робота', 'Друзі', 'друзі']), file('b', ['друзі ']), file('c', []), file('d', ['Дача', ' '])
+  ]), [
+    { name: 'Друзі', paths: ['a', 'b'] }, { name: 'Дача', paths: ['d'] }, { name: 'Робота', paths: ['a'] }
+  ])
 })

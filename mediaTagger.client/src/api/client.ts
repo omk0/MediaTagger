@@ -438,6 +438,9 @@ export const mediaApi = {
   // Adds tags across a selection; each file keeps its own notes, date and coordinates.
   bulkAddTags: (req: BulkTagsRequest) =>
     written(api.put('/media/tags/bulk', req)),
+  // Takes groups off a selection; nothing else on the files changes. Needs the `remove-groups` feature.
+  removeGroups: (filePaths: string[], groups: string[]) =>
+    written(api.put('/media/tags/remove-groups', { filePaths, groups })),
   // Marks or unmarks favorites; nothing else on the files changes. Needs the `favorites` feature.
   setFavorite: (filePaths: string[], favorite: boolean) =>
     written(api.put('/media/favorite', { filePaths, favorite })),

@@ -191,6 +191,34 @@ public class TagsService
         return result;
     }
 
+    /// <summary>
+    /// Takes groups off files and touches nothing else on them; <c>Updated</c> counts the files that
+    /// had any. Group rules are not run, so a group a rule gave stays off until the people or the
+    /// place on that photo change. A folder where no file had them is not rewritten.
+    /// </summary>
+    public TagsWriteResult RemoveGroups(IEnumerable<string> filePaths, IReadOnlyCollection<string> groups)
+    {
+        var result = new TagsWriteResult();
+
+        foreach (var folder in filePaths.GroupBy(p => Path.GetDirectoryName(p) ?? "", StoredPath.Comparer))
+        {
+            lock (_writeGate)
+            {
+                var tagsFile = ReadForWrite(folder.Key);
+                var changed = 0;
+                foreach (var filePath in folder)
+                    if (tagsFile.Files.TryGetValue(Path.GetFileName(filePath), out var tags) && GroupRulesService.Remove(tags, groups))
+                        changed++;
+
+                if (changed == 0) continue;
+                WriteTagsFile(folder.Key, tagsFile);
+                result.Updated += changed;
+            }
+        }
+
+        return result;
+    }
+
     /// <summary>The groups the rules added, or null when the write left them nothing to do.</summary>
     private List<string>? RunRules(FileTags? before, FileTags after)
     {

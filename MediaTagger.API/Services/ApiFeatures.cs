@@ -37,9 +37,12 @@ public static class ApiFeatures
     /// <summary>Files sent from a phone or another computer into a library folder: <c>POST /api/media/upload</c>.</summary>
     public const string Upload = "upload";
 
+    /// <summary>Taking groups off several files at once: <c>PUT /api/media/tags/remove-groups</c>.</summary>
+    public const string RemoveGroups = "remove-groups";
+
     public static readonly string[] All =
     {
         Recaps, UnnamedFaces, GroupRules, GroupRulesReapply, FaceRejections, FaceRescan, Favorites,
-        PlacesNearest, Backup, ThumbnailCache, PictureSizes, Duplicates, Upload
+        PlacesNearest, Backup, ThumbnailCache, PictureSizes, Duplicates, Upload, RemoveGroups
     };
 }

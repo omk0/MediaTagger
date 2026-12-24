@@ -76,6 +76,15 @@ public class MediaController : ControllerBase
         return Ok(_tags.AddTagsToFiles(existing, request));
     }
 
+    /// <summary>Takes groups off a whole selection; the rest of the tags stay as they are.</summary>
+    [HttpPut("tags/remove-groups")]
+    public ActionResult<TagsWriteResult> RemoveGroups([FromBody] RemoveGroupsRequest request)
+    {
+        var existing = request.FilePaths.Where(System.IO.File.Exists).ToList();
+        if (existing.Count == 0) return BadRequest("None of the files exist");
+        return Ok(_tags.RemoveGroups(existing, request.Groups));
+    }
+
     /// <summary>Marks files as favorites, or takes the mark off; the rest of their tags stay as they are.</summary>
     [HttpPut("favorite")]
     public ActionResult<TagsWriteResult> SetFavorite([FromBody] FavoriteRequest request)

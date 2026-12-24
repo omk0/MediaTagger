@@ -576,6 +576,12 @@ public sealed class LegacyViewerTests : IAsyncLifetime
         Assert.Equal("Олег", Assert.Single(TagsOf(one).People));
         Assert.Equal("Олег", Assert.Single(TagsOf(two).People));
 
+        await Post("/picked", ("f", one), ("do", "add"), ("kind", "groups"), ("new", "Друзі, Робота"));
+        Assert.Contains("name=\"ungroup\" value=\"Друзі\"", await (await Post("/picked", ("f", one), ("f", two))).Content.ReadAsStringAsync());
+        Assert.Equal("/list", (await Post("/picked", ("f", one), ("f", two), ("ungroup", "Друзі"), ("back", "/list"))).Headers.Location?.ToString());
+        Assert.Equal("Робота", Assert.Single(TagsOf(one).Groups));
+        Assert.DoesNotContain("ungroup", await (await Post("/picked", ("f", two))).Content.ReadAsStringAsync());
+
         // A name taken there stays where it was; the other one goes with its tags.
         var b = Path.Combine(_world.Library, "b");
         Assert.Contains("two.jpg", await (await Post("/picked", ("f", one), ("f", two), ("do", "move-here"), ("here", b))).Content.ReadAsStringAsync());

@@ -17,7 +17,8 @@ export const FEATURES = {
   thumbnailCache: 'thumbnail-cache',
   pictureSizes: 'picture-sizes',
   duplicates: 'duplicates',
-  upload: 'upload'
+  upload: 'upload',
+  removeGroups: 'remove-groups'
 } as const
 
 export type FeatureId = typeof FEATURES[keyof typeof FEATURES]
@@ -40,7 +41,8 @@ export const FEATURE_ROUTES: { feature: FeatureId; path: string }[] = [
   { feature: FEATURES.thumbnailCache, path: '/settings/thumbnail-cache' },
   { feature: FEATURES.pictureSizes, path: '/media/picture-sizes' },
   { feature: FEATURES.duplicates, path: '/duplicates' },
-  { feature: FEATURES.upload, path: '/media/upload' }
+  { feature: FEATURES.upload, path: '/media/upload' },
+  { feature: FEATURES.removeGroups, path: '/media/tags/remove-groups' }
 ]
 
 /** What a tag write did; ruleGroups lists, by file path, the groups the group rules added on top. */

@@ -116,6 +116,7 @@ public class LibraryScopeTests : IDisposable
         Assert.Null(Refused(("request", new UpdateTagsRequest { FilePath = inside })));
         Assert.Equal("refused", Refused(("request", new UpdateTagsRequest { FilePath = outside })));
         Assert.Equal("refused", Refused(("request", new BulkTagsRequest { FilePaths = new() { inside, outside } })));
+        Assert.Equal("refused", Refused(("request", new RemoveGroupsRequest { FilePaths = new() { inside, outside } })));
         Assert.Equal("refused", Refused(("request", new MoveRequest { Path = inside, Destination = outside })));
         Assert.Equal("refused", Refused(("request", new SearchRequest { RootPath = _photos, RootPaths = new() { outside } })));
         Assert.Equal("refused", Refused(("items", new List<FaceDecision> { new() { FilePath = outside } })));

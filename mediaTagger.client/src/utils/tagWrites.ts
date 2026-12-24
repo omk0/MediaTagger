@@ -6,14 +6,31 @@ export function mergeNames(existing: string[], added: string[]): string[] {
   return [...existing, ...added.filter(p => !known.has(p.toLowerCase()))]
 }
 
-/** What rules run over the library did to the groups: by file, those added and those taken off. */
+/** What a change over many files did to their groups: by file, those added and those taken off. */
 export interface GroupChange { added: Record<string, string[]>; removed: Record<string, string[]> }
 
 /** A file's groups after such a change; the same array when it was not touched. */
 export function regroup(groups: string[], path: string, { added, removed }: GroupChange): string[] {
-  const gone = new Set((removed[path] ?? []).map(g => g.toLowerCase()))
-  const left = gone.size ? groups.filter(g => !gone.has(g.toLowerCase())) : groups
+  const gone = new Set((removed[path] ?? []).map(g => g.trim().toLowerCase()))
+  const left = gone.size ? groups.filter(g => !gone.has(g.trim().toLowerCase())) : groups
   return added[path]?.length ? mergeNames(left, added[path]) : left
+}
+
+/** The groups on these files and which of them have each, the most common first. One spelled in two cases is one group. */
+export function groupsOn(files: { filePath: string; tags: Pick<FileTags, 'groups'> }[]): { name: string; paths: string[] }[] {
+  const byKey = new Map<string, { name: string; paths: Set<string> }>()
+  for (const file of files) {
+    for (const group of file.tags.groups) {
+      const name = group.trim()
+      if (!name) continue
+      const entry = byKey.get(name.toLowerCase()) ?? { name, paths: new Set<string>() }
+      entry.paths.add(file.filePath)
+      byKey.set(name.toLowerCase(), entry)
+    }
+  }
+  return [...byKey.values()]
+    .map(({ name, paths }) => ({ name, paths: [...paths] }))
+    .sort((a, b) => b.paths.length - a.paths.length || a.name.localeCompare(b.name))
 }
 
 /** A write of a file's tags that has been promised, whether or not it is on its way yet. */

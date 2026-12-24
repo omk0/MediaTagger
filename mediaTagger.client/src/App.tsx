@@ -222,6 +222,7 @@ export default function App() {
   const favorites = useFeature(FEATURES.favorites) === true
   const duplicates = useFeature(FEATURES.duplicates) === true
   const canUpload = useFeature(FEATURES.upload) === true
+  const canUngroup = useFeature(FEATURES.removeGroups) === true
   // Why the last favorite change did not stick.
   const [favoriteError, setFavoriteError] = useState('')
   // People copied in a tags panel, to paste onto the next photos: beside the gallery or in the viewer.
@@ -637,7 +638,7 @@ export default function App() {
     markTagsChanged()
   }, [rememberTags, markTagsChanged])
 
-  // Rules run over the library touch only groups. An open tags panel hears of it from tagWrites.
+  // Rules run over the library, and a group taken off a selection, touch only groups. An open tags panel hears of it from tagWrites.
   const handleRuleGroups = useCallback((change: GroupChange) => {
     setFiles(prev => prev.map(f => (change.removed[f.filePath]
       ? { ...f, tags: { ...f.tags, groups: regroup(f.tags.groups, f.filePath, change) } }
@@ -1105,6 +1106,7 @@ export default function App() {
               onDelete={setDeleteRequest}
               onView={setLightboxFile}
               onFavorite={favorites ? handleFavorite : undefined}
+              onRegrouped={canUngroup ? handleRuleGroups : undefined}
               copiedPeople={copiedPeople}
               onCopyPeople={setCopiedPeople}
             />

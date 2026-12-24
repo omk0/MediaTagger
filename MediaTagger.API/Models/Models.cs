@@ -203,6 +203,13 @@ public class BulkTagsRequest
     public string? Photographer { get; set; }
 }
 
+/// <summary>Takes groups off files. Nothing else on them changes.</summary>
+public class RemoveGroupsRequest
+{
+    public List<string> FilePaths { get; set; } = new();
+    public List<string> Groups { get; set; } = new();
+}
+
 /// <summary>Marks files as favorites, or takes the mark off. Nothing else on them changes.</summary>
 public class FavoriteRequest
 {
