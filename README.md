@@ -4,16 +4,16 @@
 
 ## Стек
 
-- **Backend:** .NET 8 ASP.NET Core Web API
+- **Backend:** .NET 10 ASP.NET Core Web API
 - **Frontend:** React 18 + TypeScript + MUI v5 + Leaflet
-- **Desktop shell:** Electron 28
+- **Desktop shell:** Electron 45
 
 ---
 
 ## Вимоги
 
-- [.NET 8 SDK](https://dotnet.microsoft.com/download/dotnet/8.0)
-- [Node.js 18+](https://nodejs.org/)
+- [.NET 10 SDK](https://dotnet.microsoft.com/download/dotnet/10.0) — беріть останній патч: середовище .NET, яке вкладається в інсталятор, має версію встановленого SDK
+- [Node.js 22.12+](https://nodejs.org/)
 - Windows 10+ або macOS 12+
 
 ---
@@ -413,7 +413,7 @@ API і медіафайли працюють на NAS, вікно MediaTagger �
 
 ### NAS — тільки API
 
-Потрібен .NET 8 SDK (або вже опублікована збірка `dotnet publish`). FFmpeg на NAS потрібен для мініатюр відео та HEIC.
+Потрібен .NET 10 SDK (або вже опублікована збірка `dotnet publish`). FFmpeg на NAS потрібен для мініатюр відео та HEIC.
 
 Параметри — у `MediaTagger.API/appsettings.json`, секція `MediaTagger`. Змінні середовища перекривають файл:
 

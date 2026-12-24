@@ -1,6 +1,6 @@
 <Project Sdk="Microsoft.NET.Sdk.Web">
   <PropertyGroup>
-    <TargetFramework>net8.0</TargetFramework>
+    <TargetFramework>net10.0</TargetFramework>
     <Nullable>enable</Nullable>
     <ImplicitUsings>enable</ImplicitUsings>
     <RootNamespace>MediaTagger.API</RootNamespace>
@@ -23,13 +23,25 @@
   </ItemGroup>
   <ItemGroup>
     <PackageReference Include="FaceAiSharp.Bundle" Version="0.6.25-alpha" />
-    <PackageReference Include="Magick.NET-Q8-AnyCPU" Version="15.0.0" />
-    <PackageReference Include="MetadataExtractor" Version="2.8.1" />
-    <PackageReference Include="Microsoft.Data.Sqlite" Version="8.0.10" />
+    <PackageReference Include="Magick.NET-Q8-AnyCPU" Version="15.1.2" />
+    <PackageReference Include="MetadataExtractor" Version="2.10.0" />
+    <PackageReference Include="Microsoft.Data.Sqlite" Version="10.0.16" />
     <PackageReference Include="Microsoft.ML.OnnxRuntime.DirectML" Version="1.24.4" Condition="'$(UseDirectML)' == 'true'" />
     <PackageReference Include="Microsoft.ML.OnnxRuntime" Version="1.24.4" Condition="'$(UseDirectML)' != 'true'" />
-    <PackageReference Include="Swashbuckle.AspNetCore" Version="6.5.0" />
-    <PackageReference Include="Xabe.FFmpeg" Version="5.2.6" />
+    <PackageReference Include="Swashbuckle.AspNetCore" Version="10.3.1" />
+    <PackageReference Include="Xabe.FFmpeg" Version="6.1.1" />
+  </ItemGroup>
+  <!--
+    Newer than FaceAiSharp asks for, to leave known vulnerabilities behind. FaceAiSharp
+    itself stays at 0.6.25: later versions need ONNX Runtime 1.26, and the DirectML build
+    of it ends at 1.24.4. ImageSharp 3.2 and Drawing 2.2 refuse a Release build without a
+    Six Labors licence key. The advisories still open for 3.1.12 are about reading and
+    writing image files and about HalfVector4 pixels; here Magick.NET decodes the files
+    and ImageSharp only ever gets finished Rgb24 pixels.
+  -->
+  <ItemGroup>
+    <PackageReference Include="SixLabors.ImageSharp" Version="3.1.12" />
+    <PackageReference Include="SixLabors.ImageSharp.Drawing" Version="2.1.7" />
   </ItemGroup>
   <!--
     The DirectML package copies its DLL only for an x64 platform target, and this

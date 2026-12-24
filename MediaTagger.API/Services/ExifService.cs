@@ -30,8 +30,7 @@ public class ExifService
             var gps = directories.OfType<GpsDirectory>().FirstOrDefault();
             if (gps != null)
             {
-                var location = gps.GetGeoLocation();
-                if (location != null)
+                if (gps.GetGeoLocation() is { } location)
                 {
                     exif.GpsCoordinates = new Coordinates
                     {

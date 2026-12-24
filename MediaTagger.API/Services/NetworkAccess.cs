@@ -180,7 +180,7 @@ public static class NetworkAccess
         var flags = OperatingSystem.IsWindows()
             ? X509KeyStorageFlags.Exportable
             : X509KeyStorageFlags.EphemeralKeySet;
-        return new X509Certificate2(File.ReadAllBytes(path), "", flags);
+        return X509CertificateLoader.LoadPkcs12(File.ReadAllBytes(path), "", flags);
     }
 
     public static void UseKeyCheck(WebApplication app, string? key)

@@ -29,6 +29,8 @@ export default defineConfig(({ mode }) => {
       }
     },
     build: {
+      // Vite's own default moved on to Safari 16.4; phones on the home network can be older.
+      target: ['es2020', 'edge88', 'firefox78', 'chrome87', 'safari14'],
       outDir: 'build'
     }
   }
