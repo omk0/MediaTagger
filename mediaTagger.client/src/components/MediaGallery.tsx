@@ -33,7 +33,7 @@ import { usePhoneLayout } from '../hooks/usePhoneLayout'
 import { pictureRatio, usePictureSizes } from '../hooks/usePictureSizes'
 import { useStoredFlag } from '../hooks/useStoredFlag'
 import { useLook, useMacLayout } from '../hooks/useLook'
-import { GALLERY_SPACING, MAC_GALLERY_SPACING } from '../utils/look'
+import { gallerySpacing } from '../utils/look'
 import { useFeature } from '../useFeature'
 
 // Rows kept mounted beyond each edge of the viewport, so a normal scroll never
@@ -314,7 +314,7 @@ export function MediaGallery({
   }
   const sizesVersion = usePictureSizes(orderedFiles, original, nearby)
 
-  const spacing = (useMacLayout() ? MAC_GALLERY_SPACING : GALLERY_SPACING)[useLook().look]
+  const spacing = gallerySpacing(useLook().look, useMacLayout())
   // The bars wrap onto more lines in a narrow window, so how much they cover is measured.
   const [head, setHead] = useState<HTMLDivElement | null>(null)
   const [headHeight, setHeadHeight] = useState(0)
@@ -608,7 +608,7 @@ export function MediaGallery({
 
   return (
     <Box sx={{ flex: 1, minHeight: 0, display: 'flex', flexDirection: 'column', overflow: 'hidden', position: 'relative' }}>
-      <Box ref={setHead} className={under ? 'mt-head-over' : undefined} sx={{ flexShrink: 0 }}>
+      <Box ref={setHead} className={under ? 'mt-head mt-head-over' : 'mt-head'} sx={{ flexShrink: 0 }}>
         {header}
         {sortBar}
       </Box>
@@ -772,7 +772,7 @@ function SortBar({ sortField, sortDir, onSortField, onSortDir, groupBy, onGroupB
 
   if (phone) {
     return (
-      <Box sx={{ display: 'flex', alignItems: 'center', gap: 1, px: 2, pt: 1, pb: 0.5, flexShrink: 0 }}>
+      <Box className="mt-sort" sx={{ display: 'flex', alignItems: 'center', gap: 1, px: 2, pt: 1, pb: 0.5, flexShrink: 0 }}>
         <Button size="small" color="inherit" startIcon={<SortIcon />}
           onClick={e => setOptionsAnchor(e.currentTarget)}
           sx={{ color: 'text.secondary', textTransform: 'none', minWidth: 0 }}>
@@ -796,7 +796,7 @@ function SortBar({ sortField, sortDir, onSortField, onSortDir, groupBy, onGroupB
   }
 
   return (
-    <Box sx={{ display: 'flex', alignItems: 'center', gap: 1, px: 2, pt: 1, pb: 0.5, flexWrap: 'wrap', flexShrink: 0 }}>
+    <Box className="mt-sort" sx={{ display: 'flex', alignItems: 'center', gap: 1, px: 2, pt: 1, pb: 0.5, flexWrap: 'wrap', flexShrink: 0 }}>
       <SortIcon fontSize="small" sx={{ color: 'text.secondary' }} />
       {sortSelect}
       {dirSelect}
@@ -810,7 +810,7 @@ function SortBar({ sortField, sortDir, onSortField, onSortDir, groupBy, onGroupB
 
       {selected || (
         // Keyboard and mouse only; a touch screen has neither.
-        <Typography variant="caption" color="text.secondary"
+        <Typography className="mt-hint" variant="caption" color="text.secondary"
           sx={{ ml: 'auto', '@media (hover: none)': { display: 'none' } }}>
           Ctrl+клік — кілька, Shift+клік — діапазон, Delete — видалити
         </Typography>

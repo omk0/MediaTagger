@@ -1,5 +1,5 @@
 import { SvgIcon, ThemeOptions } from '@mui/material'
-import { Look } from '../utils/look'
+import { AppleLook } from '../utils/look'
 import { down } from './shared'
 
 /*
@@ -388,12 +388,12 @@ function tahoe(dark: boolean): ThemeOptions[] {
   }]
 }
 
-export function macLayers(look: Look, dark: boolean): ThemeOptions[] {
+export function macLayers(look: AppleLook, dark: boolean): ThemeOptions[] {
   return (look === 'ios6' ? mountainLion : look === 'ios7' ? bigSur : tahoe)(dark)
 }
 
 /** The system font of the time comes first; the others are what a machine without it has. */
-export function macTypography(look: Look): ThemeOptions['typography'] {
+export function macTypography(look: AppleLook): ThemeOptions['typography'] {
   return {
     fontSize: 13, body1: { fontSize: 13 }, body2: { fontSize: 13 }, subtitle1: { fontSize: 13 }, subtitle2: { fontSize: 13 }, h6: { fontSize: 15 },
     ...(look === 'ios6' ? { fontFamily: '"Lucida Grande", "Lucida Sans Unicode", "Helvetica Neue", Arial, sans-serif' } : {})

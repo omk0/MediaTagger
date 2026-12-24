@@ -88,7 +88,7 @@ export function PlacesPanel({ roots, refreshKey, active, onTagsAdded }: Props) {
 
   return (
     <Box className="mt-scroll" sx={{ height: '100%', overflowY: 'auto' }}>
-      <Box sx={{
+      <Box className="mt-bar" sx={{
         px: 2, py: 1.5, borderBottom: '1px solid', borderColor: 'divider',
         display: 'flex', alignItems: 'center', gap: 1
       }}>

@@ -6,16 +6,25 @@ import {
 } from '@mui/material'
 import MenuIcon from '@mui/icons-material/Menu'
 import FolderIcon from '@mui/icons-material/Folder'
+import CreateNewFolderOutlinedIcon from '@mui/icons-material/CreateNewFolderOutlined'
 import FolderOpenIcon from '@mui/icons-material/FolderOpen'
 import MapIcon from '@mui/icons-material/Map'
+import MapOutlinedIcon from '@mui/icons-material/MapOutlined'
 import PhotoLibraryIcon from '@mui/icons-material/PhotoLibrary'
+import PhotoLibraryOutlinedIcon from '@mui/icons-material/PhotoLibraryOutlined'
 import HistoryIcon from '@mui/icons-material/History'
 import PhotoAlbumIcon from '@mui/icons-material/PhotoAlbum'
+import PhotoAlbumOutlinedIcon from '@mui/icons-material/PhotoAlbumOutlined'
 import FaceIcon from '@mui/icons-material/Face'
+import FaceOutlinedIcon from '@mui/icons-material/FaceOutlined'
 import AddLocationAltIcon from '@mui/icons-material/AddLocationAlt'
+import AddLocationAltOutlinedIcon from '@mui/icons-material/AddLocationAltOutlined'
 import AutoAwesomeIcon from '@mui/icons-material/AutoAwesome'
+import AutoAwesomeOutlinedIcon from '@mui/icons-material/AutoAwesomeOutlined'
 import FileCopyIcon from '@mui/icons-material/FileCopy'
+import FileCopyOutlinedIcon from '@mui/icons-material/FileCopyOutlined'
 import SettingsIcon from '@mui/icons-material/Settings'
+import SettingsOutlinedIcon from '@mui/icons-material/SettingsOutlined'
 import AddPhotoAlternateIcon from '@mui/icons-material/AddPhotoAlternate'
 import { FolderRow, FolderTreeNode } from './components/FolderTree'
 import { MediaGallery } from './components/MediaGallery'
@@ -53,25 +62,25 @@ import { sortFiles, groupFiles, SortField, SortDir, GroupField } from './utils/m
 import { useElectron } from './hooks/useElectron'
 import { useLook, useMacLayout } from './hooks/useLook'
 import { notePersonRenamed, noteTagsUsed } from './hooks/useTagOrder'
-import { browserBarColor } from './utils/look'
+import { browserBarColor, hasCaption, hasOutlineIcons, hasViewList, isApple } from './utils/look'
 import { overlayContainer, themeFor } from './theme'
 import { TAB_BAR_HEIGHT } from './theme/shared'
 
 // The tabs in order, along the top or, in the iOS looks, the bottom. On top a phone has
 // room for the icons only.
 const VIEWS = [
-  { label: 'Галерея', icon: <PhotoLibraryIcon fontSize="small" /> },
-  { label: 'Бібліотека', icon: <PhotoAlbumIcon fontSize="small" /> },
-  { label: 'Мапа', icon: <MapIcon fontSize="small" /> },
-  { label: 'Обличчя', icon: <FaceIcon fontSize="small" /> },
-  { label: 'Місця', icon: <AddLocationAltIcon fontSize="small" /> },
-  { label: 'Спогади', icon: <AutoAwesomeIcon fontSize="small" /> }
+  { label: 'Галерея', icon: <PhotoLibraryIcon fontSize="small" />, outline: <PhotoLibraryOutlinedIcon fontSize="small" /> },
+  { label: 'Бібліотека', icon: <PhotoAlbumIcon fontSize="small" />, outline: <PhotoAlbumOutlinedIcon fontSize="small" /> },
+  { label: 'Мапа', icon: <MapIcon fontSize="small" />, outline: <MapOutlinedIcon fontSize="small" /> },
+  { label: 'Обличчя', icon: <FaceIcon fontSize="small" />, outline: <FaceOutlinedIcon fontSize="small" /> },
+  { label: 'Місця', icon: <AddLocationAltIcon fontSize="small" />, outline: <AddLocationAltOutlinedIcon fontSize="small" /> },
+  { label: 'Спогади', icon: <AutoAwesomeIcon fontSize="small" />, outline: <AutoAwesomeOutlinedIcon fontSize="small" /> }
 ]
 
 // Opened from the sidebar rather than a tab: it is for tidying up now and then, and a
 // phone's row of tabs has no room for a seventh.
 const DUPLICATES_VIEW = VIEWS.length
-const DUPLICATES = { label: 'Дублікати', icon: <FileCopyIcon fontSize="small" /> }
+const DUPLICATES = { label: 'Дублікати', icon: <FileCopyIcon fontSize="small" />, outline: <FileCopyOutlinedIcon fontSize="small" /> }
 
 const MAX_RECENT = 8
 const NO_FILES: MediaFile[] = []
@@ -181,12 +190,18 @@ export default function App() {
   // Below md the sidebar is a drawer, open only while a folder is being picked.
   // App sets up the theme itself, so it reads the breakpoints from it directly.
   const look = useLook()
-  const ios = look.look !== 'standard'
+  const ios = isApple(look.look)
   const mac = useMacLayout()
+  // The views are a list in the sidebar, and the bar over the page has its title instead of the tabs.
+  const listed = hasViewList(look.look)
+  const side = mac || listed
+  const outlined = hasOutlineIcons(look.look)
   // The bars of iOS 26 float over the page instead of taking a strip of it.
   const floating = look.look === 'ios26' && !mac
   const theme = themeFor(look, mac)
-  const compact = useMediaQuery(theme.breakpoints.down('md'), { noSsr: true })
+  // The mobile layout keeps it a drawer in a window of any width.
+  const narrow = useMediaQuery(theme.breakpoints.down('md'), { noSsr: true })
+  const compact = narrow || look.layout === 'mobile'
   const phone = useMediaQuery(theme.breakpoints.down('sm'), { noSsr: true })
   const [navOpen, setNavOpen] = useState(false)
   // Browsing a folder includes everything below it unless the user says otherwise.
@@ -465,7 +480,7 @@ export default function App() {
     showFolder(path)
     setNavOpen(false)
     // The map shows the folder too; from any other view the list leads to its photos.
-    if (mac && VIEWS[tab]?.label !== 'Мапа') setTab(0)
+    if (side && VIEWS[tab]?.label !== 'Мапа') setTab(0)
   }
 
   const handleSelectRoot = async () => {
@@ -719,13 +734,15 @@ export default function App() {
     favorites={favorites} />
 
   // Icons share a phone's width evenly; a little wider, the tabs scroll rather than push
-  // anything off the screen. The bar of iOS has every icon over its name, on a phone too.
+  // anything off the screen. The bar of iOS has every icon over its name, on a phone too, and
+  // so has the toolbar of Windows 98 where there is room; the headings of Windows 8 are names alone.
+  const plainTabs = look.look === 'win8'
   const viewTabs = (
     <Tabs value={tab === DUPLICATES_VIEW ? false : tab} onChange={(_, v) => setTab(v)} sx={{ minHeight: 44, flex: phone ? 1 : undefined }}
-      variant={phone ? 'fullWidth' : compact && !ios ? 'scrollable' : 'standard'} scrollButtons={false}>
+      variant={phone && !plainTabs ? 'fullWidth' : compact && !ios ? 'scrollable' : 'standard'} scrollButtons={false}>
       {VIEWS.map(view => (
-        <Tab key={view.label} icon={view.icon} iconPosition={ios ? 'top' : 'start'} aria-label={view.label}
-          label={phone && !ios ? undefined : view.label}
+        <Tab key={view.label} icon={plainTabs ? undefined : view.icon} iconPosition={ios || look.look === 'win98' ? 'top' : 'start'}
+          aria-label={view.label} label={phone && !ios && !plainTabs ? undefined : view.label}
           sx={{ minHeight: 44, py: 0, minWidth: phone ? 0 : undefined }} />
       ))}
     </Tabs>
@@ -744,7 +761,7 @@ export default function App() {
   if (access !== 'ready') {
     return (
       <ThemeProvider theme={theme}>
-        <CssBaseline enableColorScheme={ios} />
+        <CssBaseline enableColorScheme={look.look !== 'standard'} />
         <Box className="mt-gate" sx={{
           height: '100vh', display: 'flex', alignItems: 'center', justifyContent: 'center',
           bgcolor: 'background.default', p: 2
@@ -786,7 +803,10 @@ export default function App() {
 
   return (
     <ThemeProvider theme={theme}>
-      <CssBaseline enableColorScheme={ios} />
+      <CssBaseline enableColorScheme={look.look !== 'standard'} />
+      {hasCaption(look.look) && (
+        <Box className="mt-caption"><PhotoLibraryIcon /><span>{viewTitle} — MediaTagger</span></Box>
+      )}
       <Box className="mt-app" sx={{
         display: 'flex', height: '100vh', overflow: 'hidden', bgcolor: 'background.default',
         pb: ios && !floating && !mac ? `${TAB_BAR_HEIGHT}px` : undefined,
@@ -796,26 +816,31 @@ export default function App() {
 
         {/* Sidebar */}
         <SidebarFrame docked={!compact} open={navOpen} onClose={() => setNavOpen(false)}>
-          <Box className="mt-nav" sx={{ p: 1.5, display: 'flex', alignItems: 'center', gap: 1, borderBottom: '1px solid', borderColor: 'divider' }}>
-            <PhotoLibraryIcon sx={{ color: 'primary.main', fontSize: 20 }} />
-            <Typography className="mt-nav-title" variant="subtitle2" fontWeight={700} sx={{ flex: 1 }}>MediaTagger</Typography>
-            <Tooltip title="Налаштування">
-              <IconButton size="small" onClick={() => setSettingsOpen(true)} sx={{ color: 'text.secondary' }}>
-                <SettingsIcon fontSize="small" />
-              </IconButton>
-            </Tooltip>
-          </Box>
+          {!listed && (
+            <Box className="mt-nav" sx={{ p: 1.5, display: 'flex', alignItems: 'center', gap: 1, borderBottom: '1px solid', borderColor: 'divider' }}>
+              <PhotoLibraryIcon sx={{ color: 'primary.main', fontSize: 20 }} />
+              {/* Under a bar with the name of the app this one says what the pane holds. */}
+              <Typography className="mt-nav-title" variant="subtitle2" fontWeight={700} sx={{ flex: 1 }}>
+                {hasCaption(look.look) ? 'Папки' : 'MediaTagger'}
+              </Typography>
+              <Tooltip title="Налаштування">
+                <IconButton size="small" onClick={() => setSettingsOpen(true)} sx={{ color: 'text.secondary' }}>
+                  <SettingsIcon fontSize="small" />
+                </IconButton>
+              </Tooltip>
+            </Box>
+          )}
 
-          {/* On a Mac the views are a list here. The gallery is the whole library, so with one of the
+          {/* On a Mac and in most of Windows the views are a list here. The gallery is the whole library, so with one of the
               folders open that row is the chosen one, not the gallery's. */}
-          {mac && (
+          {side && (
             <Box className="mt-views" component="nav">
               <Typography className="mt-heading">Фототека</Typography>
               {[...VIEWS, ...(duplicates && libraryRoots.length > 0 ? [DUPLICATES] : [])].map((view, i) => {
                 const chosen = tab === i && (i !== 0 || isSearching || !currentFolder)
                 return (
                   <Button key={view.label} className={chosen ? 'mt-row mt-on' : 'mt-row'} fullWidth size="small" variant="text"
-                    startIcon={view.icon} aria-current={tab === i ? 'page' : undefined}
+                    startIcon={outlined ? view.outline : view.icon} aria-current={tab === i ? 'page' : undefined}
                     onClick={() => {
                       // Back from another view the search is still there; the folder gives way to all of them.
                       if (i === 0 && (tab === 0 ? currentFolder || isSearching : currentFolder && !isSearching)) showFolder('')
@@ -830,10 +855,12 @@ export default function App() {
             </Box>
           )}
 
-          <Box sx={{ p: 1, display: 'flex', flexDirection: 'column', gap: 0.5 }}>
+          <Box className="mt-add" sx={{ p: 1, display: 'flex', flexDirection: 'column', gap: 0.5 }}>
             {!remoteHides('select-library-folder', apiIsLocal) && (
-              <Button fullWidth variant="outlined" size="small"
-                startIcon={<FolderIcon />} onClick={handleSelectRoot}>
+              // In a list of rows it is one more row, not a button across the whole pane.
+              <Button className={listed ? 'mt-row' : undefined} fullWidth variant={listed ? 'text' : 'outlined'} size="small"
+                startIcon={outlined ? <CreateNewFolderOutlinedIcon /> : <FolderIcon />} onClick={handleSelectRoot}
+                sx={listed ? { justifyContent: 'flex-start' } : undefined}>
                 Додати папку
               </Button>
             )}
@@ -868,7 +895,7 @@ export default function App() {
             )}
           </Box>
 
-          {!mac && duplicates && libraryRoots.length > 0 && (
+          {!side && duplicates && libraryRoots.length > 0 && (
             <Box sx={{ px: 1, pb: 0.5 }}>
               <Button className={tab === DUPLICATES_VIEW ? 'mt-row mt-on' : 'mt-row'} fullWidth size="small" variant="text" startIcon={<FileCopyIcon />}
                 onClick={() => { setTab(DUPLICATES_VIEW); setNavOpen(false) }}
@@ -881,10 +908,10 @@ export default function App() {
             </Box>
           )}
 
-          <Box className={mac && (tab !== 0 || isSearching) ? 'mt-dim' : undefined} sx={{ flex: 1, overflowY: 'auto', py: 0.5 }}>
+          <Box className={side && (tab !== 0 || isSearching) ? 'mt-tree mt-dim' : 'mt-tree'} sx={{ flex: 1, overflowY: 'auto', py: 0.5 }}>
             {libraryFolders.length > 0 && (
               // In the list of views the row «Галерея» above is lit for the same photos, so this one is only tinted.
-              <Box className={mac ? 'mt-dim' : undefined}>
+              <Box className={side ? 'mt-dim' : undefined}>
                 <FolderRow name="Усі папки" icon={<PhotoLibraryIcon />} selected={!currentFolder && !isSearching}
                   onSelect={() => selectFolder('')} />
               </Box>
@@ -912,6 +939,16 @@ export default function App() {
               </Typography>
             )}
           </Box>
+
+          {/* The last item of a navigation pane, under everything that leads to photos. */}
+          {listed && (
+            <Box className="mt-foot">
+              <Button className="mt-row" fullWidth size="small" variant="text" startIcon={outlined ? <SettingsOutlinedIcon /> : <SettingsIcon />}
+                onClick={() => { setSettingsOpen(true); setNavOpen(false) }} sx={{ justifyContent: 'flex-start' }}>
+                Налаштування
+              </Button>
+            </Box>
+          )}
         </SidebarFrame>
 
         {/* Main */}
@@ -923,18 +960,18 @@ export default function App() {
                 <MenuIcon />
               </IconButton>
             )}
-            {!ios && viewTabs}
-            {ios && <Typography className="mt-nav-title" component="h1">{viewTitle}</Typography>}
-            {mac && tab === 0 && searchBar}
-            {!compact && !ios && <Divider orientation="vertical" flexItem sx={{ mx: 1 }} />}
-            {tab === 0 && !compact && !ios && (
+            {!ios && !listed && viewTabs}
+            {(ios || listed) && <Typography className="mt-nav-title" component="h1">{viewTitle}</Typography>}
+            {(mac || (listed && !phone)) && tab === 0 && searchBar}
+            {!compact && !ios && !listed && <Divider orientation="vertical" flexItem sx={{ mx: 1 }} />}
+            {tab === 0 && !compact && !ios && !listed && (
               <Box sx={{ flex: 1 }}>
                 {searchBar}
               </Box>
             )}
           </Box>
           {/* Beside the tabs a narrow screen has no room left for it; iOS keeps it under the title */}
-          {tab === 0 && (compact || ios) && !floating && !mac && searchBar}
+          {tab === 0 && (listed ? phone : (compact || ios) && !floating && !mac) && searchBar}
 
           {/* Indexing progress — the first scan of a folder is the slow one */}
           {scan && (
@@ -957,7 +994,7 @@ export default function App() {
             </Box>
           )}
 
-          <Box sx={{ flex: 1, overflow: 'hidden', display: 'flex', position: 'relative' }}>
+          <Box className="mt-page" sx={{ flex: 1, overflow: 'hidden', display: 'flex', position: 'relative' }}>
             {/* On a desktop screen the tags panel is a column beside the content, so it
                 takes its own room. Narrower, it slides in over the content: beside the
                 gallery on a tablet, covering it on a phone, which keeps the gallery's
@@ -972,7 +1009,7 @@ export default function App() {
                 <MediaGallery
                   under={under}
                   header={libraryRoots.length > 0 && (
-                    <Box sx={{ px: 2, pt: 1, display: 'flex', alignItems: 'center', gap: 1, flexShrink: 0 }}>
+                    <Box className="mt-bar" sx={{ px: 2, pt: 1, display: 'flex', alignItems: 'center', gap: 1, flexShrink: 0 }}>
                       <Typography variant="caption" color="text.secondary" sx={{ flex: 1, minWidth: 0, wordBreak: 'break-word' }}>
                         {isSearching
                           ? `${searchFavorites ? 'Улюблені · ' : ''}Результати пошуку: ${files.length} файлів`

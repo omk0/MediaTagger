@@ -487,7 +487,7 @@ export function FacesPanel({
   return (
     <Box sx={{ display: 'flex', flexDirection: 'column', height: '100%', minHeight: 0 }}>
       {/* Scan state */}
-      <Box sx={{ px: 2, py: 1.5, borderBottom: '1px solid', borderColor: 'divider' }}>
+      <Box className="mt-bar" sx={{ px: 2, py: 1.5, borderBottom: '1px solid', borderColor: 'divider' }}>
         {status && !status.available ? (
           <Alert severity="warning" variant="outlined">
             Розпізнавання облич недоступне: моделі не вдалося завантажити. Деталі — у журналі API.
