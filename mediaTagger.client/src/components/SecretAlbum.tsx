@@ -1,14 +1,16 @@
 import { memo, useCallback, useEffect, useState } from 'react'
-import { Alert, Box, ButtonBase, Button, CircularProgress, Dialog, IconButton, Typography } from '@mui/material'
+import { Alert, Box, ButtonBase, Button, Chip, CircularProgress, Dialog, IconButton, Typography } from '@mui/material'
 import ChevronLeftIcon from '@mui/icons-material/ChevronLeft'
 import ChevronRightIcon from '@mui/icons-material/ChevronRight'
 import CloseIcon from '@mui/icons-material/Close'
+import FavoriteIcon from '@mui/icons-material/Favorite'
 import InsertDriveFileOutlinedIcon from '@mui/icons-material/InsertDriveFileOutlined'
 import LockIcon from '@mui/icons-material/Lock'
 import PlayCircleOutlineIcon from '@mui/icons-material/PlayCircleOutline'
 import { secretApi } from '../api/client'
 import { SecretMeta, decryptStream, openMeta } from '../secret/secretCrypto'
 import { describeApiError } from '../utils/apiErrors'
+import { FAVORITE_COLOR } from './FavoriteButton'
 import { NotSealed } from './MakeSecretDialog'
 import { Thumbnail } from './Thumbnail'
 
@@ -25,6 +27,21 @@ function viewOf(meta: SecretMeta): string | undefined {
   return meta.type === 'image' && !/\.(tiff?|hei[cf])$/i.test(meta.name) ? 'original' : previewOf(meta)
 }
 
+/** Every tag there is, one line each; they can be read here but not changed. */
+function tagLines({ tags }: SecretMeta): string[] {
+  const line = (label: string, value?: string | null) => (value?.trim() ? `${label}: ${value.trim()}` : '')
+  return [
+    tags.favorite ? 'Улюблене' : '',
+    line('Люди', tags.people.join(', ')),
+    line('Фотограф', tags.photographer),
+    line('Місце', tags.place),
+    line('Компанії', tags.groups.join(', ')),
+    line('Альбоми', tags.albums.join(', ')),
+    line('Координати', tags.coordinates && `${tags.coordinates.lat}, ${tags.coordinates.lng}`),
+    line('Нотатки', tags.notes)
+  ].filter(Boolean)
+}
+
 async function pictureUrl(folderPath: string, item: Item, kind: string): Promise<string> {
   const { data } = await secretApi.blob(folderPath, item.id, kind)
   return URL.createObjectURL(new Blob([await decryptStream(item.fileKey, kind, data)]))
@@ -34,19 +51,49 @@ const Tile = memo(function Tile({ item, index, url, onOpen }: {
   item: Item; index: number; url?: string; onOpen: (index: number) => void
 }) {
   const { meta } = item
+  // People first; albums only when nobody is tagged. Same two-name limit as the gallery.
+  const labels = meta.tags.people.length > 0 ? meta.tags.people : meta.tags.albums
   return (
     <ButtonBase onClick={() => onOpen(index)} title={meta.path} aria-label={meta.name}
-      sx={{ position: 'relative', aspectRatio: '4 / 3', borderRadius: 1, overflow: 'hidden', bgcolor: 'action.hover' }}>
-      {url && <Thumbnail src={url} alt={meta.name} type={meta.type === 'video' ? 'video' : 'image'} />}
-      {!url && !previewOf(meta) && (
-        <Box sx={{ p: 1, minWidth: 0, textAlign: 'center' }}>
-          <InsertDriveFileOutlinedIcon sx={{ color: 'text.disabled' }} />
-          <Typography variant="caption" noWrap sx={{ display: 'block' }}>{meta.name}</Typography>
-        </Box>
-      )}
-      {meta.type === 'video' && (
-        <PlayCircleOutlineIcon sx={{ position: 'absolute', right: 6, bottom: 6, color: '#fff', filter: 'drop-shadow(0 0 2px #000)' }} />
-      )}
+      sx={{ display: 'flex', flexDirection: 'column', alignItems: 'stretch', minWidth: 0, borderRadius: 1 }}>
+      <Box sx={{ position: 'relative', aspectRatio: '4 / 3', borderRadius: 1, overflow: 'hidden', bgcolor: 'action.hover' }}>
+        {url && <Thumbnail src={url} alt={meta.name} type={meta.type === 'video' ? 'video' : 'image'} />}
+        {!url && !previewOf(meta) && (
+          <Box sx={{ p: 1, minWidth: 0, textAlign: 'center' }}>
+            <InsertDriveFileOutlinedIcon sx={{ color: 'text.disabled' }} />
+            <Typography variant="caption" noWrap sx={{ display: 'block' }}>{meta.name}</Typography>
+          </Box>
+        )}
+        {meta.type === 'video' && (
+          <PlayCircleOutlineIcon sx={{
+            position: 'absolute', top: '50%', left: '50%', transform: 'translate(-50%, -50%)',
+            fontSize: 40, color: 'rgba(255,255,255,0.92)', filter: 'drop-shadow(0 2px 6px rgba(0,0,0,0.7))', pointerEvents: 'none'
+          }} />
+        )}
+        {labels.length > 0 && (
+          <Box sx={{
+            position: 'absolute', bottom: 0, left: 0, right: 0,
+            background: 'linear-gradient(transparent, rgba(0,0,0,0.75))',
+            p: 0.8, pr: meta.tags.favorite ? 4 : 0.8, display: 'flex', flexWrap: 'wrap', gap: 0.3
+          }}>
+            {labels.slice(0, 2).map(label => (
+              <Chip key={label} label={label} size="small"
+                sx={{ height: 18, fontSize: '0.65rem', bgcolor: 'rgba(255,255,255,0.15)', color: 'white' }} />
+            ))}
+            {labels.length > 2 && (
+              <Chip label={`+${labels.length - 2}`} size="small"
+                sx={{ height: 18, fontSize: '0.65rem', bgcolor: 'rgba(255,255,255,0.1)', color: 'white' }} />
+            )}
+          </Box>
+        )}
+        {meta.tags.favorite && (
+          <FavoriteIcon aria-label="Улюблене" sx={{
+            position: 'absolute', bottom: 2, right: 2, fontSize: 18, color: FAVORITE_COLOR,
+            filter: 'drop-shadow(0 1px 3px rgba(0,0,0,0.8))'
+          }} />
+        )}
+      </Box>
+      <Typography variant="caption" noWrap sx={{ display: 'block', px: 0.5, pt: 0.4 }}>{meta.name}</Typography>
     </ButtonBase>
   )
 })
@@ -85,14 +132,20 @@ function Viewer({ folderPath, item, preview, onStep, onClose }: {
   }, [onStep])
 
   const shown = url || preview
-  const { people, place } = meta.tags
-  const about = [new Date(dateOf(meta)).toLocaleString('uk-UA'), place, people.join(', ')].filter(Boolean).join(' · ')
+  const when = new Date(dateOf(meta)).toLocaleString('uk-UA')
+  const lines = tagLines(meta)
   return (
     <Dialog open fullScreen onClose={onClose} aria-label={meta.name} PaperProps={{ sx: { bgcolor: '#000', backgroundImage: 'none' } }}>
-      <Box sx={{ display: 'flex', alignItems: 'center', gap: 1, p: 1 }}>
-        <Box sx={{ minWidth: 0, flex: 1 }}>
-          <Typography variant="body2" noWrap>{meta.path}</Typography>
-          <Typography variant="caption" color="text.secondary" noWrap sx={{ display: 'block' }}>{about}</Typography>
+      <Box sx={{ display: 'flex', alignItems: 'flex-start', gap: 1, p: 1 }}>
+        <Box sx={{ minWidth: 0, flex: 1, maxHeight: '28vh', overflow: 'auto' }}>
+          <Typography variant="body2" noWrap title={meta.path}>{meta.name}</Typography>
+          <Typography variant="caption" color="text.secondary" sx={{ display: 'block' }}>{when}</Typography>
+          {meta.path !== meta.name && (
+            <Typography variant="caption" color="text.secondary" noWrap sx={{ display: 'block' }}>{meta.path}</Typography>
+          )}
+          {lines.map(line => (
+            <Typography key={line} variant="caption" color="text.secondary" sx={{ display: 'block' }}>{line}</Typography>
+          ))}
         </Box>
         {kind && !url && !failed && <CircularProgress size={18} />}
         <IconButton aria-label="Закрити" onClick={onClose}><CloseIcon /></IconButton>
