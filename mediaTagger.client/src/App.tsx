@@ -1110,6 +1110,10 @@ export default function App() {
               roots={libraryRoots}
               defaultPhotographer={settings.defaultPhotographer ?? ''}
               onDelete={setDeleteRequest}
+              onMove={files => setMoveTarget({
+                path: files[0].filePath, name: files[0].fileName, kind: 'file',
+                files: files.map(file => ({ path: file.filePath, name: file.fileName }))
+              })}
               onView={setLightboxFile}
               onFavorite={favorites ? handleFavorite : undefined}
               copiedPeople={copiedPeople}
@@ -1175,6 +1179,26 @@ export default function App() {
           if (!result.sealed) { void handleRenamed(oldPath, result); return }
           setSettings(result.settings)
           handleHidden(oldPath, result.path.replace(/[\\/][^\\/]+$/, ''))
+        }}
+        onMovedMany={(moved, done) => {
+          if (done) setMoveTarget(null)
+          const last = moved[moved.length - 1]
+          if (last) setSettings(last.result.settings)
+          const sealed = moved.filter(item => item.result.sealed)
+          if (sealed.length) {
+            const gone = new Set(sealed.map(item => item.oldPath))
+            void window.electronAPI?.clearHttpCache?.()
+            forgetPlaceSource(path => gone.has(path))
+            setLightboxFile(prev => (prev && gone.has(prev.filePath) ? null : prev))
+            setFiles(prev => prev.filter(file => !gone.has(file.filePath)))
+          }
+          if (done) setSelectedPaths([])
+          if (sealed.length !== moved.length) {
+            if (rootPath) loadFolderTree(rootPath).catch(() => {})
+            if (currentFolder) void loadFiles(currentFolder)
+          }
+          loadAllTags(libraryRoots)
+          markTagsChanged()
         }} />
 
       <MakeSecretDialog folder={makeSecret} onCancel={() => setMakeSecret(null)} onDone={path => handleHidden(path, path)} />
