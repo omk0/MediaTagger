@@ -37,6 +37,36 @@ public class SecretChallenge
     public string Data { get; set; } = "";
 }
 
+public class MakeSecretRequest
+{
+    public string Path { get; set; } = "";
+}
+
+/// <summary>What encrypting a folder did.</summary>
+public class SealResult
+{
+    public int Sealed { get; set; }
+    /// <summary>Files left readable, relative to the folder: in use, a link, or gone wrong some other way.</summary>
+    public List<string> Failed { get; set; } = new();
+    /// <summary>Why nothing was done at all.</summary>
+    [System.Text.Json.Serialization.JsonIgnore]
+    public string? Code { get; set; }
+}
+
+public class SecretItemsResponse
+{
+    public List<SecretItem> Items { get; set; } = new();
+    /// <summary>Files in the folder that are still readable, for the album to warn about.</summary>
+    public List<string> Failed { get; set; } = new();
+}
+
+public class SecretItem
+{
+    public string Id { get; set; } = "";
+    /// <summary>Base64: the file's key and its name, dates and tags, encrypted.</summary>
+    public string Meta { get; set; } = "";
+}
+
 public class SecretPasswordRequest
 {
     /// <summary>A secret folder to take the vault from, when the vault's own file is gone.</summary>

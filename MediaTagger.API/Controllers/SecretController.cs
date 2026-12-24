@@ -13,8 +13,13 @@ namespace MediaTagger.API.Controllers;
 public class SecretController : ControllerBase
 {
     private readonly SecretVault _vault;
+    private readonly SecretFolders _folders;
 
-    public SecretController(SecretVault vault) => _vault = vault;
+    public SecretController(SecretVault vault, SecretFolders folders)
+    {
+        _vault = vault;
+        _folders = folders;
+    }
 
     /// <summary>
     /// The vault, or the one that opens <paramref name="folderPath"/>. Without a <c>password</c>
@@ -35,6 +40,29 @@ public class SecretController : ControllerBase
     /// <summary>Sets a new password, for whoever can answer a challenge.</summary>
     [HttpPut("vault/password")]
     public ActionResult SetPassword([FromBody] SecretPasswordRequest request) => Answer(_vault.SetPassword(request));
+
+    /// <summary>Encrypts a folder for good. Goes on to the end even if the window stops waiting.</summary>
+    [HttpPost("folders")]
+    public async Task<ActionResult<SealResult>> MakeSecret([FromBody] MakeSecretRequest request)
+    {
+        if (string.IsNullOrWhiteSpace(request.Path)) return BadRequest();
+        var result = await _folders.MakeSecretAsync(request.Path);
+        return result.Code == null ? Ok(result) : Answer(result.Code);
+    }
+
+    /// <summary>What is in a secret folder, encrypted. Files put there since the last time are encrypted first.</summary>
+    [HttpGet("items")]
+    public async Task<ActionResult<SecretItemsResponse>> GetItems([FromQuery] string folderPath) =>
+        await _folders.ListAsync(folderPath) is { } items ? Ok(items) : NotFound();
+
+    /// <summary>One encrypted file: <c>original</c>, or a preview: <c>480</c>, <c>160</c>, <c>full</c>.</summary>
+    [HttpGet("blob")]
+    public IActionResult GetBlob([FromQuery] string folderPath, [FromQuery] string id, [FromQuery] string kind)
+    {
+        if (SecretFolders.BlobPath(folderPath, id, kind) is not { } path) return NotFound();
+        Response.Headers.CacheControl = "no-store";
+        return PhysicalFile(Path.GetFullPath(path), "application/octet-stream");
+    }
 
     private ActionResult Answer(string? code) => code switch
     {

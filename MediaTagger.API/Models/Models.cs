@@ -178,6 +178,8 @@ public class FolderNode
     public string Name { get; set; } = "";
     public string Path { get; set; } = "";
     public List<FolderNode> Children { get; set; } = new();
+    /// <summary>Encrypted: opens with the password only, and has nothing else to show.</summary>
+    public bool Secret { get; set; }
 }
 
 public class UpdateTagsRequest

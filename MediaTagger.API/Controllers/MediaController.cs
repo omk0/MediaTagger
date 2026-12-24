@@ -135,6 +135,7 @@ public class MediaController : ControllerBase
         if (outcome.Code == "exists") return Conflict(new { code = "exists", name = outcome.Name });
         if (outcome.Code == "missing") return NotFound();
         if (outcome.Code == "cross_volume") return Conflict(new { code = "cross_volume" });
+        if (outcome.Code == "not_sealed") return Conflict(new { code = "not_sealed", name = outcome.Name });
         if (outcome.Code != null) return BadRequest("Invalid move");
         return Ok(new RenameResponse { Path = outcome.Path!, Merged = outcome.Merged, Settings = outcome.Settings! });
     }

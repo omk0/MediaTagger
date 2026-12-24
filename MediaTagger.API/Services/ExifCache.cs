@@ -198,6 +198,30 @@ public class ExifCache : IDisposable
         ApplyRetarget(map);
     }
 
+    /// <summary>Drops the metadata of files in a folder and below it.</summary>
+    public void ForgetUnder(string folder)
+    {
+        var root = CacheKey(folder);
+        lock (_gate)
+        {
+            var gone = _entries.Keys.Where(k => k.Volume == root.Volume && StoredPath.Covers(k.Path, root.Path)).ToList();
+            if (gone.Count == 0) return;
+            using var tx = _connection.BeginTransaction();
+            using var delete = _connection.CreateCommand();
+            delete.Transaction = tx;
+            delete.CommandText = "DELETE FROM exif WHERE volume = $v AND path = $p";
+            foreach (var key in gone)
+            {
+                delete.Parameters.Clear();
+                delete.Parameters.AddWithValue("$v", key.Volume);
+                delete.Parameters.AddWithValue("$p", key.Path);
+                delete.ExecuteNonQuery();
+            }
+            tx.Commit();
+            foreach (var key in gone) _entries.TryRemove(key, out _);
+        }
+    }
+
     private static (string Volume, string Path) CacheKey(string fullPath) =>
         VolumeKey.For(Path.TrimEndingDirectorySeparator(Path.GetFullPath(fullPath)));
 

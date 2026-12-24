@@ -1,5 +1,8 @@
+using System.Runtime.CompilerServices;
 using System.Security.Cryptography;
 using System.Text;
+using System.Text.Json;
+using ImageMagick;
 using MediaTagger.API.Models;
 using MediaTagger.API.Services;
 using Microsoft.Extensions.Configuration;
@@ -215,4 +218,318 @@ public sealed class SecretVaultTests : IDisposable
         Assert.Equal("other_vault", _vault.SetPassword(new() { FolderPath = folder, ChallengeId = asked.Id, Answer = Answer(asked), Password = Wrapped(9) }));
         Assert.Equal(VaultOf(mine).KeyId, _vault.Load()!.KeyId);
     }
+}
+
+public sealed class SecretFolderTests : IDisposable
+{
+    private readonly LibraryWorld _world = new();
+    private readonly RSA _rsa = RSA.Create(3072);
+    private readonly SettingsService _settings;
+    private readonly FaceStore _faces;
+    private readonly DuplicateStore _duplicates;
+    private readonly ThumbnailService _thumbnails;
+    private readonly OldDeviceVideo _videos;
+    private readonly SecretVault _vault;
+    private readonly SecretFolders _secrets;
+    private readonly MediaRename _rename;
+
+    public SecretFolderTests()
+    {
+        var config = new ConfigurationBuilder().AddInMemoryCollection(new Dictionary<string, string?>
+        {
+            ["MediaTagger:SettingsPath"] = Path.Combine(_world.CacheRoot, "..", "settings", "settings.json")
+        }).Build();
+        _settings = new SettingsService(config, NullLogger<SettingsService>.Instance);
+        _faces = new FaceStore(_world.Locator, NullLogger<FaceStore>.Instance);
+        _duplicates = new DuplicateStore(_world.Locator, NullLogger<DuplicateStore>.Instance);
+        _thumbnails = new ThumbnailService(NullLogger<ThumbnailService>.Instance, _world.Locator, config, _settings);
+        _videos = new OldDeviceVideo(_thumbnails, _world.Locator, NullLogger<OldDeviceVideo>.Instance);
+        _vault = new SecretVault(_settings);
+        _secrets = new SecretFolders(_vault, _world.Tags, new ExifService(), _world.Exif, _faces, _duplicates, _thumbnails,
+            _videos, _world.Files, NullLogger<SecretFolders>.Instance);
+        _rename = new MediaRename(_world.Tags, _faces, _world.Exif, new ExifService(), _settings, _world.Files, _duplicates, _secrets);
+        Assert.Null(_vault.Create(SecretVaultTests.VaultOf(_rsa)));
+    }
+
+    public void Dispose()
+    {
+        _videos.Dispose();
+        _faces.Dispose();
+        _duplicates.Dispose();
+        _world.Dispose();
+        _rsa.Dispose();
+    }
+
+    private string Dir(string name) => Directory.CreateDirectory(Path.Combine(_world.Library, name)).FullName;
+
+    private static string Photo(string folder, string name)
+    {
+        var path = Path.Combine(folder, name);
+        Directory.CreateDirectory(Path.GetDirectoryName(path)!);
+        using var image = new MagickImage(MagickColors.Teal, 700, 500);
+        image.Write(path);
+        return path;
+    }
+
+    private async Task<string> SecretDir(string name)
+    {
+        var folder = Dir(name);
+        Assert.Null((await _secrets.MakeSecretAsync(folder)).Code);
+        return folder;
+    }
+
+    private async Task<List<(string Id, byte[] Key, SecretFolders.Meta Meta)>> Open(string folder) =>
+        (await _secrets.ListAsync(folder))!.Items.Select(item =>
+        {
+            var (key, json) = SecretCrypto.OpenMeta(_rsa, Convert.FromBase64String(item.Meta));
+            return (item.Id, key, JsonSerializer.Deserialize<SecretFolders.Meta>(json, new JsonSerializerOptions(JsonSerializerDefaults.Web))!);
+        }).ToList();
+
+    private static byte[] Decrypt(string folder, string id, byte[] key, string kind)
+    {
+        using var source = File.OpenRead(SecretFolders.BlobPath(folder, id, kind)!);
+        using var plain = new MemoryStream();
+        SecretCrypto.DecryptStream(source, plain, key, kind);
+        return plain.ToArray();
+    }
+
+    [Fact]
+    public async Task Everything_in_the_folder_is_encrypted_and_nothing_readable_is_left_anywhere()
+    {
+        var folder = Dir("trip");
+        var a = Photo(folder, "a.jpg");
+        var b = Photo(folder, Path.Combine("sub", "b.png"));
+        File.WriteAllText(Path.Combine(folder, "notes.txt"), "hello");
+        Directory.CreateDirectory(Path.Combine(folder, "@eaDir", "a.jpg"));
+        File.WriteAllBytes(Path.Combine(folder, "@eaDir", "a.jpg", "SYNOPHOTO_THUMB_M.jpg"), new byte[] { 1 });
+        File.SetAttributes(b, FileAttributes.ReadOnly);
+        _world.Tags.UpdateFileTags(a, new FileTags { People = { "Анна" } });
+        _world.Tags.UpdateFileTags(a, new FileTags { People = { "Анна" }, Place = "Київ" });
+        Assert.True(File.Exists(Path.Combine(folder, "_tags.json.bak")));
+        var original = File.ReadAllBytes(a);
+
+        // Everything that remembers a file has seen this one.
+        var info = new FileInfo(a);
+        _faces.Save(a, info.Length, info.LastWriteTimeUtc.Ticks, 1, 8, 8, new[] { new DetectedFace(0, 0, 1, 1, 1, new[] { 1f }) });
+        _faces.SetLabel(_faces.TryGet(a, info.Length, info.LastWriteTimeUtc.Ticks)!.Faces[0].Id, "Анна");
+        _duplicates.Save(a, info.Length, info.LastWriteTimeUtc.Ticks, new DuplicateFacts { Content = new byte[] { 1 } });
+        foreach (var size in new[] { 100, 160, 480, 1280, 1600, 2560 }) Assert.NotNull(await _thumbnails.GetThumbnailPath(a, size));
+        Assert.Equal(2, _world.Files.GetMediaFiles(folder, recursive: true).Count);
+
+        var result = await _secrets.MakeSecretAsync(folder);
+
+        Assert.Null(result.Code);
+        Assert.Empty(result.Failed);
+        Assert.Equal(3, result.Sealed);
+        Assert.Equal(new[] { ".mtthumbs" }, Directory.GetDirectories(folder).Select(Path.GetFileName));
+        Assert.All(Directory.GetFiles(folder, "*", SearchOption.AllDirectories).Select(f => Path.GetFileName(f)!),
+            name => Assert.Matches(@"^(\.mediatagger-secret|[0-9a-f]{32}\.(mtm|mtx|480|160|full))$", name));
+        Assert.Null(_faces.TryGet(a, info.Length, info.LastWriteTimeUtc.Ticks));
+        Assert.Null(_duplicates.Load(new[] { (a, info.Length, info.LastWriteTimeUtc.Ticks) })[0].Content);
+        Assert.Empty(Directory.GetFiles(Path.Combine(_world.CacheRoot, "thumbnails")));
+        var read = false;
+        _world.Exif.GetOrRead(a, new FileInfo(Path.Combine(folder, SecretVault.MarkerName)), _ => { read = true; return null; });
+        Assert.True(read);
+
+        var items = await Open(folder);
+        Assert.Equal(3, items.Count);
+        var (id, key, meta) = items.Single(i => i.Meta.Name == "a.jpg");
+        Assert.Equal(original, Decrypt(folder, id, key, "original"));
+        Assert.Equal(new[] { "Анна" }, meta.Tags.People);
+        Assert.Equal("Київ", meta.Tags.Place);
+        Assert.Equal(new[] { "480", "160" }, meta.Thumbs);
+        using var thumb = new MagickImage(Decrypt(folder, id, key, "480"));
+        Assert.Equal(480u, thumb.Width);
+        Assert.Equal("sub/b.png", items.Single(i => i.Meta.Name == "b.png").Meta.Path);
+        Assert.Equal("file", items.Single(i => i.Meta.Name == "notes.txt").Meta.Type);
+    }
+
+    [Fact]
+    public async Task A_file_that_cannot_be_deleted_stays_with_its_tags_and_is_reported()
+    {
+        if (!OperatingSystem.IsWindows()) return;
+        var folder = Dir("busy");
+        var held = Photo(folder, "held.jpg");
+        Photo(folder, "free.jpg");
+        _world.Tags.UpdateFileTags(held, new FileTags { People = { "Анна" } });
+        _world.Tags.UpdateFileTags(Path.Combine(folder, "free.jpg"), new FileTags { People = { "Олег" } });
+
+        using (new FileStream(held, FileMode.Open, FileAccess.Read, FileShare.Read))
+        {
+            var result = await _secrets.MakeSecretAsync(folder);
+            Assert.Equal(1, result.Sealed);
+            Assert.Equal(new[] { "held.jpg" }, result.Failed);
+        }
+        Assert.True(File.Exists(held));
+        Assert.Single(Directory.GetFiles(folder, "*.mtx"));
+        Assert.Equal(new[] { "held.jpg" }, _world.Tags.ReadTagsFile(folder).Files.Keys);
+        Assert.False(File.Exists(Path.Combine(folder, "_tags.json.bak")));
+        // Still readable on the disk, but not through the API.
+        Assert.False(LibraryScope.Allows(held, new[] { _world.Library }));
+        Assert.Empty(_world.Files.GetMediaFiles(folder));
+
+        // The next look at the folder finishes the job.
+        var items = await Open(folder);
+        Assert.Equal(new[] { "Анна" }, items.Single(i => i.Meta.Name == "held.jpg").Meta.Tags.People);
+        Assert.False(File.Exists(held));
+        Assert.False(File.Exists(Path.Combine(folder, "_tags.json")));
+    }
+
+    [Fact]
+    public async Task Nothing_is_touched_when_the_folder_cannot_be_made_secret()
+    {
+        var folder = Dir("plain");
+        var photo = Photo(folder, "a.jpg");
+        File.WriteAllText(Path.Combine(folder, "_tags.json"), "{ \"files\": {");
+        await Assert.ThrowsAsync<TagsFileUnreadableException>(() => _secrets.MakeSecretAsync(folder));
+        Assert.True(File.Exists(photo));
+        Assert.False(SecretFolders.IsSecret(folder));
+
+        await SecretDir(Path.Combine("outer", "inner"));
+        Assert.Equal("nested", (await _secrets.MakeSecretAsync(Path.Combine(_world.Library, "outer"))).Code);
+        Assert.Equal("missing", (await _secrets.MakeSecretAsync(Path.Combine(_world.Library, "nowhere"))).Code);
+        // The settings, and the vault with them, are under this one.
+        Assert.Equal("nested", (await _secrets.MakeSecretAsync(Path.GetDirectoryName(_vault.Folder)!)).Code);
+
+        File.Delete(Path.Combine(_vault.Folder, "secret-vault.json"));
+        Assert.Equal("no_vault", (await _secrets.MakeSecretAsync(Dir("other"))).Code);
+    }
+
+    [Fact]
+    public async Task What_a_crash_left_half_written_is_cleared_away()
+    {
+        var folder = await SecretDir("crashed");
+        var part = Path.Combine(folder, new string('a', 32) + ".mtx.part");
+        File.WriteAllBytes(part, new byte[] { 1 });
+        var mine = Path.Combine(folder, "film.part");
+        File.WriteAllBytes(mine, new byte[] { 2 });
+
+        var items = await Open(folder);
+        Assert.False(File.Exists(part));
+        Assert.Equal("film.part", Assert.Single(items).Meta.Name);
+    }
+
+    [Fact]
+    public async Task A_photo_moved_into_a_secret_folder_is_encrypted_with_its_tags()
+    {
+        var folder = await SecretDir("hidden");
+        var inbox = Dir("inbox");
+        var photo = Photo(inbox, "a.jpg");
+        _world.Tags.UpdateFileTags(photo, new FileTags { People = { "Анна" } });
+
+        Assert.Null(_rename.MoveInto(photo, folder, merge: false).Code);
+
+        Assert.False(File.Exists(photo));
+        Assert.False(File.Exists(Path.Combine(folder, "a.jpg")));
+        Assert.DoesNotContain("a.jpg", File.ReadAllText(Path.Combine(inbox, "_tags.json.bak")));
+        var item = Assert.Single(await Open(folder));
+        Assert.Equal("a.jpg", item.Meta.Name);
+        Assert.Equal(new[] { "Анна" }, item.Meta.Tags.People);
+
+        var trip = Path.GetDirectoryName(Photo(Dir("trip"), "b.jpg"))!;
+        Assert.Null(_rename.MoveInto(trip, folder, merge: false).Code);
+        Assert.Contains("trip/b.jpg", (await Open(folder)).Select(i => i.Meta.Path));
+        Assert.False(Directory.Exists(Path.Combine(folder, "trip")));
+    }
+
+    [Fact]
+    public async Task Secret_folders_are_not_merged_or_nested_but_can_be_renamed()
+    {
+        var one = await SecretDir("one");
+        var two = await SecretDir("two");
+        Photo(Dir("open"), "a.jpg");
+        var open = Path.Combine(_world.Library, "open");
+
+        Assert.Equal("invalid", _rename.Rename(open, "one", merge: true).Code);
+        Assert.Equal("invalid", _rename.Rename(one, "open", merge: true).Code);
+        Assert.Equal("invalid", _rename.MoveInto(one, two, merge: true).Code);
+        // The same one level down, where the folders around them are ordinary.
+        await SecretDir(Path.Combine("left", "same"));
+        Dir(Path.Combine("right", "same"));
+        Assert.Equal("exists", _rename.Rename(Path.Combine(_world.Library, "left"), "right", merge: true).Code);
+
+        Assert.Null(_rename.Rename(one, "renamed", merge: false).Code);
+        Assert.True(SecretFolders.IsSecret(Path.Combine(_world.Library, "renamed")));
+    }
+
+    [Fact]
+    public async Task Sorting_by_date_neither_looks_into_a_secret_folder_nor_puts_anything_there()
+    {
+        await SecretDir(Path.Combine("2019", "10"));
+        var photo = Photo(_world.Library, "IMG_20191006_142317.jpg");
+
+        var outcome = _rename.SortByDate(_world.Library);
+
+        Assert.Equal(0, outcome.Moved);
+        Assert.Equal(1, outcome.Skipped);
+        Assert.True(File.Exists(photo));
+        Assert.Equal("invalid", _rename.SortByDate(Path.Combine(_world.Library, "2019", "10")).Code);
+    }
+
+    [Fact]
+    public async Task The_library_lists_a_secret_folder_as_empty_and_the_tree_marks_it()
+    {
+        var folder = Dir("hidden");
+        Photo(folder, Path.Combine("deep", "a.jpg"));
+        await _secrets.MakeSecretAsync(folder);
+        Photo(folder, "stray.jpg");
+
+        Assert.Empty(_world.Files.Across(new[] { _world.Library }));
+        Assert.Empty(_world.Files.GetMediaFiles(folder, recursive: true));
+        var tree = _world.Files.GetFolderTree(_world.Library);
+        Assert.False(tree.Secret);
+        var node = Assert.Single(tree.Children);
+        Assert.True(node.Secret);
+        Assert.Empty(node.Children);
+    }
+
+    [Fact]
+    public async Task A_blob_is_found_by_a_real_id_and_kind_only()
+    {
+        var folder = Dir("hidden");
+        Photo(folder, "a.jpg");
+        await _secrets.MakeSecretAsync(folder);
+        var id = (await Open(folder)).Single().Id;
+
+        Assert.NotNull(SecretFolders.BlobPath(folder, id, "original"));
+        Assert.NotNull(SecretFolders.BlobPath(folder, id, "160"));
+        Assert.Null(SecretFolders.BlobPath(folder, id, "full"));
+        Assert.Null(SecretFolders.BlobPath(folder, id, "../" + id));
+        Assert.Null(SecretFolders.BlobPath(folder, "../" + id, "original"));
+        Assert.Null(SecretFolders.BlobPath(folder, id + "\n", "original"));
+        Assert.Null(SecretFolders.BlobPath(_world.Library, id, "original"));
+
+        Assert.True(LibraryScope.Allows(folder, new[] { _world.Library }));
+        Assert.False(LibraryScope.Allows(Path.Combine(folder, id + ".mtx"), new[] { _world.Library }));
+    }
+
+    /// <summary>
+    /// Writes the file the client's tests decrypt, to prove both sides agree on the format. Run it
+    /// after changing the format: set MEDIATAGGER_WRITE_SECRET_FIXTURE=1 and run this test.
+    /// </summary>
+    [Fact]
+    public void Writes_the_fixture_for_the_client_when_asked()
+    {
+        if (Environment.GetEnvironmentVariable("MEDIATAGGER_WRITE_SECRET_FIXTURE") != "1") return;
+        var key = RandomNumberGenerator.GetBytes(SecretCrypto.FileKeySize);
+        var plain = RandomNumberGenerator.GetBytes(200);
+        using var stream = new MemoryStream();
+        SecretCrypto.EncryptStream(new MemoryStream(plain), stream, key, "original", 64);
+        var meta = new SecretFolders.Meta("фото.jpg", "літо/фото.jpg", "image", 200, new DateTime(2024, 7, 1, 10, 0, 0, DateTimeKind.Utc),
+            new DateTime(2024, 6, 30, 9, 0, 0), new FileTags { People = { "Анна" }, Place = "Київ" }, new() { "480" });
+        var json = JsonSerializer.SerializeToUtf8Bytes(meta, new JsonSerializerOptions { PropertyNamingPolicy = JsonNamingPolicy.CamelCase });
+        File.WriteAllText(FixturePath(), JsonSerializer.Serialize(new
+        {
+            privateKey = Convert.ToBase64String(_rsa.ExportPkcs8PrivateKey()),
+            publicKey = Convert.ToBase64String(_rsa.ExportSubjectPublicKeyInfo()),
+            keyId = _vault.Load()!.KeyId,
+            challenge = _vault.Challenge(null)!.Data,
+            meta = Convert.ToBase64String(SecretCrypto.SealMeta(_rsa, key, json)),
+            original = Convert.ToBase64String(stream.ToArray()),
+            plain = Convert.ToBase64String(plain)
+        }, new JsonSerializerOptions { WriteIndented = true }) + "\n");
+    }
+
+    private static string FixturePath([CallerFilePath] string here = "") =>
+        Path.Combine(Path.GetDirectoryName(here)!, "..", "mediaTagger.client", "src", "secret", "secretFixture.json");
 }

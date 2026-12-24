@@ -20,7 +20,7 @@ public class LibraryScope
 
     public bool Allows(string? path) => Allows(path, Roots());
 
-    /// <summary>True when <paramref name="path"/>, resolved, is a library folder or inside one.</summary>
+    /// <summary>True when <paramref name="path"/>, resolved, is a library folder or inside one, and not inside a secret folder.</summary>
     public static bool Allows(string? path, IEnumerable<string> roots)
     {
         if (string.IsNullOrWhiteSpace(path)) return true;
@@ -36,7 +36,8 @@ public class LibraryScope
             return false;
 
         foreach (var root in roots)
-            if (StoredPath.IsUnder(full, Path.TrimEndingDirectorySeparator(root))) return true;
+            // What is in a secret folder goes through /api/secret or not at all.
+            if (StoredPath.IsUnder(full, Path.TrimEndingDirectorySeparator(root))) return !SecretFolders.IsInside(full);
         return false;
     }
 }

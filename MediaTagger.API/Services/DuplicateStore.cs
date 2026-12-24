@@ -162,6 +162,24 @@ public class DuplicateStore : IDisposable
         lock (_gate) Move(moves.Select(m => (Key(m.OldFullPath), Key(m.NewFullPath))).Where(m => m.Item1 != m.Item2).ToList());
     }
 
+    /// <summary>Drops what is stored about files in a folder and below it.</summary>
+    public void ForgetUnder(string folder)
+    {
+        var root = Key(Path.TrimEndingDirectorySeparator(folder));
+        lock (_gate)
+        {
+            using var command = _connection.CreateCommand();
+            // Compared as text rather than with LIKE, where a "_" in a folder's name matches anything.
+            command.CommandText = """
+                DELETE FROM files WHERE volume = $v
+                    AND (path = $p OR substr(path, 1, length($p) + 1) IN ($p || '/', $p || '\'))
+                """;
+            command.Parameters.AddWithValue("$v", root.Volume);
+            command.Parameters.AddWithValue("$p", root.Path);
+            command.ExecuteNonQuery();
+        }
+    }
+
     /// <summary>
     /// Call under the gate. A row in the way is from a file no longer there, and is replaced.
     /// Should two files swap names, one of the rows is lost and that file is read again.
