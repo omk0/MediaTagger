@@ -246,6 +246,58 @@ public class FaceStore : IDisposable
         return result;
     }
 
+    /// <summary>
+    /// Follows a photo turned <paramref name="turns"/> quarters clockwise: the same faces, with
+    /// all that was said about them, in their new places. One where nobody was clearly found is
+    /// left to be analysed again; faces are easily missed on a photo lying on its side.
+    /// </summary>
+    public void Turn(string filePath, long oldSize, long oldMtime, long size, long mtime, int turns)
+    {
+        var key = VolumeKey.For(filePath);
+        lock (_gate)
+        {
+            if (TryGet(filePath, oldSize, oldMtime) is not { } known || !known.Faces.Any(FaceRecognitionService.IsUsable)) return;
+
+            var faces = known.Faces.ToArray();
+            var (width, height) = (known.Width, known.Height);
+            for (var turn = 0; turn < turns; turn++)
+            {
+                for (var i = 0; i < faces.Length; i++)
+                {
+                    var f = faces[i];
+                    faces[i] = f with { X = 1 - f.Y - f.H, Y = f.X, W = f.H, H = f.W };
+                }
+                (width, height) = (height, width);
+            }
+
+            using var tx = _connection.BeginTransaction();
+            foreach (var f in faces)
+            {
+                using var move = Command("UPDATE faces SET x = $x, y = $y, w = $w, h = $h WHERE id = $id", tx);
+                move.Parameters.AddWithValue("$x", f.X);
+                move.Parameters.AddWithValue("$y", f.Y);
+                move.Parameters.AddWithValue("$w", f.W);
+                move.Parameters.AddWithValue("$h", f.H);
+                move.Parameters.AddWithValue("$id", f.Id);
+                move.ExecuteNonQuery();
+            }
+            using (var file = Command(
+                "UPDATE files SET size = $size, mtime = $mtime, width = $w, height = $h WHERE volume = $v AND path = $p", tx))
+            {
+                file.Parameters.AddWithValue("$size", size);
+                file.Parameters.AddWithValue("$mtime", mtime);
+                file.Parameters.AddWithValue("$w", width);
+                file.Parameters.AddWithValue("$h", height);
+                file.Parameters.AddWithValue("$v", key.Volume);
+                file.Parameters.AddWithValue("$p", key.Path);
+                file.ExecuteNonQuery();
+            }
+            tx.Commit();
+            _files[key] = known with { Size = size, Mtime = mtime, Width = width, Height = height, Faces = faces };
+        }
+        Interlocked.Increment(ref _version);
+    }
+
     /// <summary>Pairs old faces with new ones, most alike first, each used once.</summary>
     private static List<(long OldId, long NewId)> MatchFaces(IReadOnlyList<StoredFace> before, IReadOnlyList<StoredFace> after)
     {

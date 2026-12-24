@@ -57,6 +57,22 @@ public class PictureSizeTests : IDisposable
         Assert.Equal(new PictureSize(width, height), _exif.ReadExif(Photo("turned.jpg", 60, 40, orientation))?.Size);
     }
 
+    // A small face looked at up close is cut from the viewer's rendition (2560); the small
+    // pictures of it stay with the lighter one (1280), and a big face with the grid's (480).
+    [Theory]
+    [InlineData(0.05f, 512, 192)]
+    [InlineData(0.05f, 208, 96)]
+    [InlineData(0.05f, 96, 96)]
+    [InlineData(0.4f, 512, 512)]
+    [InlineData(0.4f, 208, 208)]
+    public async Task A_close_up_of_a_small_face_has_more_detail(float face, int asked, int got)
+    {
+        var path = Photo("group.jpg", 4000, 4000);
+        var crop = await Thumbnails().GetFaceCropAsync(path, 0.3f, 0.3f, face, face, asked);
+        using var image = new MagickImage(crop!);
+        Assert.Equal((got, got), ((int)image.Width, (int)image.Height));
+    }
+
     // The tile is laid out from the size and filled with the preview, so the two have to agree.
     [Theory]
     [InlineData("a.jpg", 1)]

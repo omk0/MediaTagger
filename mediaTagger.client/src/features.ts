@@ -19,7 +19,8 @@ export const FEATURES = {
   duplicates: 'duplicates',
   upload: 'upload',
   removeGroups: 'remove-groups',
-  secretFolders: 'secret-folders'
+  secretFolders: 'secret-folders',
+  rotate: 'rotate'
 } as const
 
 export type FeatureId = typeof FEATURES[keyof typeof FEATURES]
@@ -44,7 +45,8 @@ export const FEATURE_ROUTES: { feature: FeatureId; path: string }[] = [
   { feature: FEATURES.duplicates, path: '/duplicates' },
   { feature: FEATURES.upload, path: '/media/upload' },
   { feature: FEATURES.removeGroups, path: '/media/tags/remove-groups' },
-  { feature: FEATURES.secretFolders, path: '/secret/' }
+  { feature: FEATURES.secretFolders, path: '/secret/' },
+  { feature: FEATURES.rotate, path: '/media/rotate' }
 ]
 
 /** What a tag write did; ruleGroups lists, by file path, the groups the group rules added on top. */

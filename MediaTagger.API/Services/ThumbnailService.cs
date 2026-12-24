@@ -30,6 +30,13 @@ public class ThumbnailService
     private const int BaseSize = 480;
     /// <summary>Rendition small faces are cropped from; matches what face analysis looks at.</summary>
     private const int FaceSourceSize = 1280;
+    /// <summary>
+    /// Rendition small faces are cropped from when looked at up close: the viewer's own,
+    /// so it is usually there already. Big to keep, hence not for the small face pictures.
+    /// </summary>
+    private const int CloseUpSourceSize = 2560;
+    /// <summary>A crop asked for bigger than this is a close-up.</summary>
+    private const int CloseUpFrom = 320;
     private const int DefaultCacheGb = 10;
     private const long BytesPerGb = 1024L * 1024 * 1024;
     /// <summary>
@@ -204,13 +211,17 @@ public class ThumbnailService
     /// <summary>
     /// A square JPEG around a face (box relative to the upright picture), for the face
     /// pickers. Big faces are cut from the grid thumbnail, which usually exists already;
-    /// small ones need the detail of a larger rendition. A face found in a video is cut
+    /// small ones need the detail of a larger rendition, and a close-up of one a larger still. A face found in a video is cut
     /// from the frame it was seen in, <paramref name="at"/> seconds in.
     /// </summary>
     public async Task<byte[]?> GetFaceCropAsync(string filePath, float x, float y, float w, float h, int size,
         double? at = null, CancellationToken cancel = default)
     {
-        var sourceSize = Math.Max(w, h) * BaseSize >= size * 0.75 ? BaseSize : FaceSourceSize;
+        var face = Math.Max(w, h);
+        var enough = size * 0.75;
+        var sourceSize = face * BaseSize >= enough ? BaseSize
+            : size <= CloseUpFrom || face * FaceSourceSize >= enough ? FaceSourceSize
+            : CloseUpSourceSize;
         var source = await GetThumbnailPath(filePath, sourceSize, cancel, at);
         if (source == null) return null;
 
@@ -361,7 +372,7 @@ public class ThumbnailService
     /// Every size anything asks for: full, the client's 160, 480 and 2560, the faces' 1280, and
     /// the old-browser pages' 100, 240 and 1600. One missing here outlives a file made secret.
     /// </summary>
-    private static readonly int[] KnownSizes = { 0, 100, 160, 240, BaseSize, FaceSourceSize, 1600, 2560 };
+    private static readonly int[] KnownSizes = { 0, 100, 160, 240, BaseSize, FaceSourceSize, 1600, CloseUpSourceSize };
 
     /// <summary>
     /// The previews there are of a file, including of the given moments of a video. Has to be

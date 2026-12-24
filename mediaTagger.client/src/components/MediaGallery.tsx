@@ -17,6 +17,8 @@ import OpenInNewIcon from '@mui/icons-material/OpenInNew'
 import FolderOpenIcon from '@mui/icons-material/FolderOpen'
 import DriveFileRenameOutlineIcon from '@mui/icons-material/DriveFileRenameOutline'
 import DriveFileMoveIcon from '@mui/icons-material/DriveFileMove'
+import RotateLeftIcon from '@mui/icons-material/RotateLeft'
+import RotateRightIcon from '@mui/icons-material/RotateRight'
 import FavoriteIcon from '@mui/icons-material/Favorite'
 import FavoriteBorderIcon from '@mui/icons-material/FavoriteBorder'
 import PhotoLibraryIcon from '@mui/icons-material/PhotoLibrary'
@@ -34,6 +36,7 @@ import { pictureRatio, usePictureSizes } from '../hooks/usePictureSizes'
 import { useStoredFlag } from '../hooks/useStoredFlag'
 import { useLook, useMacLayout } from '../hooks/useLook'
 import { gallerySpacing } from '../utils/look'
+import { TurnDegrees, canTurn } from '../utils/rotate'
 import { useFeature } from '../useFeature'
 
 // Rows kept mounted beyond each edge of the viewport, so a normal scroll never
@@ -72,6 +75,8 @@ interface Props {
   onDelete: (file: MediaFile) => void
   onRename: (file: MediaFile) => void
   onMove: (file: MediaFile) => void
+  /** Turns the photo on disk; not offered without it. */
+  onRotate?: (file: MediaFile, degrees: TurnDegrees) => void
   /** Marks the file as a favorite or takes the mark off. Without it the tiles show no heart. */
   onToggleFavorite?: (file: MediaFile) => void
   /** Opens the file's own folder with it in view; offered while the grid shows search results. */
@@ -267,7 +272,7 @@ const Tile = memo(function Tile({ file, selected, dragging, onClick, onDoubleCli
 export function MediaGallery({
   groups, orderedFiles, loading, recursive, onRecursiveChange,
   sortField, sortDir, groupBy, onSortField, onSortDir, onGroupBy,
-  selectedPaths, onSelectionChange, onDoubleClick, onDelete, onRename, onMove, onToggleFavorite,
+  selectedPaths, onSelectionChange, onDoubleClick, onDelete, onRename, onMove, onRotate, onToggleFavorite,
   onShowInFolder, reveal, header, library = false, under = false
 }: Props) {
   const { startNativeDrag, isElectron, revealInExplorer, openFile } = useElectron()
@@ -638,6 +643,15 @@ export function MediaGallery({
             <FolderOpenIcon fontSize="small" sx={{ mr: 1 }} /> Показати у провіднику
           </MenuItem>
         )}
+        {/* An array, as a menu takes no fragments. */}
+        {onRotate && menuAnchor && canTurn(menuAnchor.file) && [
+          <MenuItem key="right" onClick={() => onRotate(menuAnchor.file, 90)}>
+            <RotateRightIcon fontSize="small" sx={{ mr: 1 }} /> Повернути праворуч
+          </MenuItem>,
+          <MenuItem key="left" onClick={() => onRotate(menuAnchor.file, 270)}>
+            <RotateLeftIcon fontSize="small" sx={{ mr: 1 }} /> Повернути ліворуч
+          </MenuItem>
+        ]}
         <MenuItem onClick={() => { if (menuAnchor) onRename(menuAnchor.file) }}>
           <DriveFileRenameOutlineIcon fontSize="small" sx={{ mr: 1 }} /> Перейменувати
         </MenuItem>

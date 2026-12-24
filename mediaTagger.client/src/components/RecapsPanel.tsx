@@ -18,7 +18,8 @@ interface Props {
 function asFile(item: RecapItem): MediaFile {
   return {
     fileName: item.fileName, filePath: item.filePath, relativePath: '',
-    type: item.type, size: 0, modified: item.taken,
+    // Not known here. The date taken is no stand-in: it stays the same when the photo is turned.
+    type: item.type, size: 0, modified: '',
     tags: { people: [], place: '', groups: [], albums: [], notes: '', dateTaken: item.taken }
   }
 }

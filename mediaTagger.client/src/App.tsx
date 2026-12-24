@@ -62,6 +62,7 @@ import {
   folderKey, folderName, isInside, isListed, mergeListings, normalizeFolder, outerFolders, uniqueFolders
 } from './utils/library'
 import { GroupChange, regroup } from './utils/tagWrites'
+import { TurnDegrees, canTurn, describeRotateFailures, turnedPatch } from './utils/rotate'
 import { sortFiles, groupFiles, SortField, SortDir, GroupField } from './utils/mediaOrder'
 import { useElectron } from './hooks/useElectron'
 import { useLook, useMacLayout } from './hooks/useLook'
@@ -243,12 +244,14 @@ export default function App() {
   const canUpload = useFeature(FEATURES.upload) === true
   const canUngroup = useFeature(FEATURES.removeGroups) === true
   const secretFolders = useFeature(FEATURES.secretFolders) === true
+  const canRotate = useFeature(FEATURES.rotate) === true
   const [makeSecret, setMakeSecret] = useState<FolderNode | null>(null)
   const [unlocking, setUnlocking] = useState<FolderNode | null>(null)
   // The one unlocked folder. Its key is nowhere else, so clearing this locks it.
   const [unlocked, setUnlocked] = useState<{ path: string; key: CryptoKey } | null>(null)
   // Why the last favorite change did not stick.
   const [favoriteError, setFavoriteError] = useState('')
+  const [rotateError, setRotateError] = useState('')
   // People copied in a tags panel, to paste onto the next photos: beside the gallery or in the viewer.
   const [copiedPeople, setCopiedPeople] = useState<string[]>([])
 
@@ -626,12 +629,12 @@ export default function App() {
   }
 
   // Delete in the gallery asks to delete whatever is selected. The viewer handles its
-  // own Delete, and a key pressed while typing belongs to the field.
+  // own Delete, and a key pressed while typing or in a dialog belongs there.
   useEffect(() => {
     const onKey = (e: KeyboardEvent) => {
       if (e.key !== 'Delete' || tab !== 0 || lightboxFile || settingsOpen || rulesOpen || deleteRequest || uploadFolder) return
       const target = e.target as HTMLElement | null
-      if (target?.closest('input, textarea, [contenteditable="true"]')) return
+      if (target?.closest('input, textarea, [contenteditable="true"], .MuiModal-root')) return
       if (selection.length) setDeleteRequest(selection)
     }
     window.addEventListener('keydown', onKey)
@@ -758,6 +761,31 @@ export default function App() {
   const toggleFavorite = useCallback(
     (file: MediaFile) => { void handleFavorite([file.filePath], !file.tags.favorite) },
     [handleFavorite])
+
+  // Turned one after another: a second click while the first turn is being written is
+  // another turn, not the same one.
+  const turning = useRef<Promise<void>>(Promise.resolve())
+  const handleRotate = useCallback((targets: MediaFile[], degrees: TurnDegrees) => {
+    const paths = targets.filter(canTurn).map(f => f.filePath)
+    if (!paths.length) return
+    turning.current = turning.current.then(async () => {
+      try {
+        const { rotated, failed } = (await mediaApi.rotate(paths, degrees)).data
+        const patch = turnedPatch(rotated)
+        setFiles(prev => prev.map(patch))
+        setLightboxFile(prev => (prev ? patch(prev) : prev))
+        setRotateError(describeRotateFailures(failed))
+        if (!rotated.length) return
+        markTagsChanged()
+        // A face missed on a photo lying on its side may be found now.
+        facesApi.scan(libraryRoots).catch(() => {})
+      } catch (e) {
+        setRotateError(describeApiError(e, 'Не вдалося повернути фото'))
+      }
+    })
+  }, [libraryRoots, markTagsChanged])
+  const rotateOne = useCallback(
+    (file: MediaFile, degrees: TurnDegrees) => handleRotate([file], degrees), [handleRotate])
 
   const handleLibraryFilter = (req: SearchRequest) => {
     setTab(0)
@@ -1120,6 +1148,7 @@ export default function App() {
                   onDelete={file => setDeleteRequest([file])}
                   onRename={file => setRenameTarget({ path: file.filePath, name: file.fileName, kind: 'file' })}
                   onMove={file => setMoveTarget({ path: file.filePath, name: file.fileName, kind: 'file' })}
+                  onRotate={canRotate ? rotateOne : undefined}
                   onToggleFavorite={favorites ? toggleFavorite : undefined}
                   // These come from many folders; each can be shown in its own.
                   onShowInFolder={isSearching || !currentFolder ? handleShowInApp : undefined}
@@ -1192,6 +1221,7 @@ export default function App() {
                 path: files[0].filePath, name: files[0].fileName, kind: 'file',
                 files: files.map(file => ({ path: file.filePath, name: file.fileName }))
               })}
+              onRotate={canRotate ? handleRotate : undefined}
               onView={setLightboxFile}
               onFavorite={favorites ? handleFavorite : undefined}
               onRegrouped={canUngroup ? handleRuleGroups : undefined}
@@ -1257,6 +1287,7 @@ export default function App() {
         onDelete={f => setDeleteRequest([f])}
         onRename={f => setRenameTarget({ path: f.filePath, name: f.fileName, kind: 'file' })}
         onMove={f => setMoveTarget({ path: f.filePath, name: f.fileName, kind: 'file' })}
+        onRotate={canRotate ? rotateOne : undefined}
         onToggleFavorite={favorites ? toggleFavorite : undefined}
         // In a folder the photo is in the gallery already.
         onShowInApp={isSearching ? handleShowInApp : undefined}
@@ -1264,13 +1295,13 @@ export default function App() {
         paused={!!deleteRequest || !!renameTarget || !!moveTarget || !!sortFolder}
       />
 
-      {/* Above the viewer, where a heart may have been clicked. A snackbar has no portal
+      {/* Above the viewer, where a heart or a turn may have been clicked. A snackbar has no portal
           of its own, and this one is mounted only while it shows, so it goes inside the
           viewer whenever the viewer has the whole screen. */}
-      {favoriteError && (
+      {(favoriteError || rotateError) && (
         <Portal container={overlayContainer}>
-          <Snackbar open autoHideDuration={4000} onClose={() => setFavoriteError('')}
-            message={favoriteError} sx={{ zIndex: 1400 }} />
+          <Snackbar open autoHideDuration={4000} onClose={() => { setFavoriteError(''); setRotateError('') }}
+            message={rotateError || favoriteError} sx={{ zIndex: 1400 }} />
         </Portal>
       )}
 
