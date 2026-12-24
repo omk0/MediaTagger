@@ -45,6 +45,7 @@ button, input { border-radius: 0; }
 .group .more { position: absolute; top: 50%; -webkit-transform: rotate(45deg); transform: rotate(45deg); }
 .group .iconed button { padding-left: 48px; }
 .group button > .folder { position: absolute; left: 12px; }
+input[type=file].field { padding-top: 10px; font-size: 15px; }
 textarea.field { height: auto; padding-top: 10px; padding-bottom: 10px; resize: none; font-family: inherit; }
 .tag em { float: left; width: 94px; margin-left: -102px; font-size: 13px; text-align: right; }
 .group .tag a { min-height: 20px; padding: 11px 30px 11px 112px; font-size: 15px; line-height: 20px; }
@@ -78,6 +79,8 @@ textarea.field { height: auto; padding-top: 10px; padding-bottom: 10px; resize: 
 .segments { display: inline-block; margin: 0 3px 6px; overflow: hidden; font-size: 0; vertical-align: top; }
 .segments a { display: inline-block; padding: 0 12px; font-size: 13px; }
 .segments a:first-child { border-left: 0; }
+/* Three groups of them still fit one line of a phone. */
+@media (max-width: 359px) { .segments { margin: 0 1px 6px; } .segments a { padding: 0 8px; } }
 .search { margin: 0; }
 .search input { display: block; width: 100%; margin: 0; -webkit-appearance: none; -webkit-box-sizing: border-box; box-sizing: border-box; }
 .loading { display: block; padding: 6px 0; text-align: center; }
@@ -111,9 +114,10 @@ textarea.field { height: auto; padding-top: 10px; padding-bottom: 10px; resize: 
 
 /* One photo */
 .view { padding: 0 0 64px; }
-.view .stage { overflow: hidden; padding: 45px 0; text-align: center; line-height: 0; }
+.view .stage { position: relative; overflow: hidden; padding: 45px 0; text-align: center; line-height: 0; }
 .view .stage img, .view .stage video { max-width: 100%; }
 .view .stage img { height: auto; }
+.view .stage .peek { position: absolute; left: 0; top: 0; max-width: none; visibility: hidden; }
 .view .nav { position: absolute; }
 .view .nav, .view .bottom { -webkit-transition: opacity .3s; transition: opacity .3s; }
 .bare .nav, .bare .bottom { opacity: 0; pointer-events: none; }

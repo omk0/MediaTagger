@@ -12,6 +12,8 @@ public sealed partial class LegacyViewer
     /// <summary>People offered as buttons under a face; the rest are typed.</summary>
     private const int OfferedPeople = 40;
     private const int CropSize = 160;
+    /// <summary>Rows whose covers come with the page; the script fetches the rest little by little.</summary>
+    private const int EarlyCovers = 16;
 
     private static readonly (string Kind, string By, string Title)[] LibraryKinds =
     {
@@ -49,9 +51,10 @@ public sealed partial class LegacyViewer
             _ => stats.Albums.Select(x => (x.Name, x.Count, x.CoverPath))
         };
         var rows = new StringBuilder();
+        var row = 0;
         foreach (var (name, count, cover) in items)
             CountRow(rows, new Listing(null, false, null, false, false) { By = kind.By, Name = name }.Url(), name, count,
-                cover == null ? null : PictureUrl(cover, Modified(cover), CoverSize));
+                cover == null ? null : PictureUrl(cover, Modified(cover), CoverSize), row++ >= EarlyCovers);
         var page = Nav(kind.Title, "/library", "Назад");
         if (rows.Length == 0) page.Append("<p class=\"count\">Тут поки порожньо</p>");
         else page.Append("<ul class=\"group\" id=\"names\">").Append(rows).Append("</ul>");
@@ -111,8 +114,10 @@ public sealed partial class LegacyViewer
             else
             {
                 page.Append("<p class=\"note\">Фото, де, схоже, є ці люди, а тегу ще немає.</p><ul class=\"group\">");
+                var row = 0;
                 foreach (var group in found.People)
-                    CountRow(page, "/faces?person=" + Uri.EscapeDataString(group.Person), group.Person, group.Total, CropUrl(group.Items[0]));
+                    CountRow(page, "/faces?person=" + Uri.EscapeDataString(group.Person), group.Person, group.Total, CropUrl(group.Items[0]),
+                        row++ >= EarlyCovers);
                 page.Append("</ul>");
             }
             await Page(ctx, "Обличчя", page, tab: "library");
@@ -240,9 +245,10 @@ public sealed partial class LegacyViewer
             else
             {
                 page.Append("<p class=\"note\">Фото без місця, зняті поруч із уже відомими.</p><ul class=\"group\">");
+                var row = 0;
                 foreach (var group in found.Places)
                     CountRow(page, "/places?name=" + Uri.EscapeDataString(group.Place), group.Place, group.Items.Count,
-                        PictureUrl(group.Items[0].FilePath, Modified(group.Items[0].FilePath), CoverSize));
+                        PictureUrl(group.Items[0].FilePath, Modified(group.Items[0].FilePath), CoverSize), row++ >= EarlyCovers);
                 page.Append("</ul>");
             }
             return Page(ctx, "За координатами", page, tab: "library");
@@ -311,11 +317,13 @@ public sealed partial class LegacyViewer
             .Append("\"></span><b></b></label><a href=\"").Append(E("/view?f=" + Uri.EscapeDataString(path))).Append("\">фото</a></div>");
 
     /// <summary>A row with a number on the right and, if given, a small picture on the left.</summary>
-    private static void CountRow(StringBuilder page, string url, string text, int? count = null, string? cover = null)
+    private static void CountRow(StringBuilder page, string url, string text, int? count = null, string? cover = null,
+        bool late = false)
     {
         page.Append(cover != null ? "<li class=\"covered\">" : "<li>").Append("<a href=\"").Append(E(url)).Append("\">");
         // A background, because these browsers have no other way to fill a square with a picture.
-        if (cover != null) page.Append("<span class=\"cover\" style=\"").Append(E($"background-image:url(\"{cover}\")")).Append("\"></span>");
+        if (cover != null && late) page.Append("<span class=\"cover\" data-cover=\"").Append(E(cover)).Append("\"></span>");
+        else if (cover != null) page.Append("<span class=\"cover\" style=\"").Append(E($"background-image:url(\"{cover}\")")).Append("\"></span>");
         page.Append(E(text));
         if (count is { } number) page.Append(" <em class=\"number\">").Append(number).Append("</em>");
         page.Append("<b></b></a></li>");

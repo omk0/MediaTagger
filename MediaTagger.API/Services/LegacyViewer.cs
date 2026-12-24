@@ -24,10 +24,21 @@ public sealed partial class LegacyViewer
     private const int TileMaxWidth = 288;
     /// <summary>Twice the tile for a Retina screen, and small enough for 60 of them to fit an old phone's memory.</summary>
     private const int TileSize = 240;
+    /// <summary>
+    /// The same tile for a phone with a small screen, where a square is 80 points wide: cut square
+    /// here, so nothing is sent or kept in memory that the page would only hide.
+    /// </summary>
+    private const int SquareSize = 160;
     /// <summary>For lists of names, which show hundreds of covers at once.</summary>
     private const int CoverSize = 100;
     /// <summary>A 4:3 photo stays under the 2 megapixels the oldest devices decode at full detail.</summary>
     private const int PhotoSize = 1600;
+    /// <summary>The longest side of the screens of the iPhone 4 and 5; an iPad 2 takes the second. A larger screen gets <see cref="PhotoSize"/>.</summary>
+    private const int SmallPhotoSize = 960, MediumPhotoSize = 1136;
+    /// <summary>The script writes here how many pixels the longer side of the screen has.</summary>
+    private const string ScreenCookie = "mediatagger_screen";
+    /// <summary>Anything shorter fits one packet as it is.</summary>
+    private const int MinZippedBytes = 1200;
     private const string CookieName = "mediatagger_viewer";
     private const long MaxLoginBytes = 4096;
     /// <summary>Photos on one page of the ones to save by hand; each is <see cref="PhotoSize"/>.</summary>
@@ -87,13 +98,14 @@ public sealed partial class LegacyViewer
     private readonly MediaRename _rename;
     private readonly MediaTrash _trash;
     private readonly OldDeviceVideo _video;
+    private readonly MediaUpload _upload;
     /// <summary>Signs forms where there is no key to sign them with.</summary>
     private readonly string _secret = Convert.ToHexString(RandomNumberGenerator.GetBytes(16));
     private readonly ILogger<LegacyViewer> _logger;
 
     public LegacyViewer(FileSystemService files, LibraryScope scope, ThumbnailService thumbnails,
         PictureSizeReader sizes, TagsService tags, FaceRecognitionService faces, FaceStore faceStore, PlaceSuggestionService places,
-        MediaRename rename, MediaTrash trash, OldDeviceVideo video, ILogger<LegacyViewer> logger)
+        MediaRename rename, MediaTrash trash, OldDeviceVideo video, MediaUpload upload, ILogger<LegacyViewer> logger)
     {
         _files = files;
         _scope = scope;
@@ -106,6 +118,7 @@ public sealed partial class LegacyViewer
         _rename = rename;
         _trash = trash;
         _video = video;
+        _upload = upload;
         _logger = logger;
     }
 
@@ -147,7 +160,8 @@ public sealed partial class LegacyViewer
         // Picked files come in a form because an address cannot hold hundreds of paths.
         var picked = path == "/save" && HttpMethods.IsPost(ctx.Request.Method);
         var change = path is "/tag" or "/rename" or "/picked" or "/faces" or "/face" or "/places" && HttpMethods.IsPost(ctx.Request.Method);
-        if (!picked && !change && !HttpMethods.IsGet(ctx.Request.Method) && !HttpMethods.IsHead(ctx.Request.Method))
+        var upload = path == "/upload" && HttpMethods.IsPost(ctx.Request.Method);
+        if (!picked && !change && !upload && !HttpMethods.IsGet(ctx.Request.Method) && !HttpMethods.IsHead(ctx.Request.Method))
         {
             ctx.Response.StatusCode = StatusCodes.Status405MethodNotAllowed;
             return Task.CompletedTask;
@@ -168,8 +182,9 @@ public sealed partial class LegacyViewer
         if (!known)
             return LoginPage(ctx, StatusCodes.Status401Unauthorized, null, certificate != null);
 
-        ctx.Items["token"] = Sign(key ?? _secret, "form");
+        ctx.Items["secret"] = key ?? _secret;
         if (change) return Change(ctx, path);
+        if (upload) return Upload(ctx);
         return path switch
         {
             "/" => Home(ctx),
@@ -188,6 +203,7 @@ public sealed partial class LegacyViewer
             "/crop" => Crop(ctx, file),
             "/video.m3u8" => Playlist(ctx, file, key),
             "/video.ts" => Piece(ctx, file),
+            "/upload" => UploadPage(ctx),
             "/save" => picked ? SavePicked(ctx) : SaveListing(ctx),
             "/img" => Picture(ctx, file),
             "/file" => Original(ctx, file),
@@ -224,10 +240,12 @@ public sealed partial class LegacyViewer
         var pages = Math.Max(1, (files.Count + PageSize - 1) / PageSize);
         var number = Math.Clamp(Number(ctx.Request.Query["page"]), 1, pages);
         var shown = files.Skip((number - 1) * PageSize).Take(PageSize).ToList();
-        var sizes = await SizesOf(shown, ctx.RequestAborted);
         var folders = listing.Folder != null && !listing.Deep && number == 1
             ? SubFolders(listing.Folder) : new List<string>();
         var square = Look.Of(ctx).Square;
+        var cut = square && Screen(ctx) is > 0 and <= MediumPhotoSize;
+        // A tile that comes cut already needs no proportions.
+        var sizes = cut ? new Dictionary<string, PictureSize>() : await SizesOf(shown, ctx.RequestAborted);
 
         // The script takes the blocks "less", "files" and "more" out of the next page and
         // puts them into this one; without it the links simply open that page.
@@ -255,7 +273,7 @@ public sealed partial class LegacyViewer
                 day = file.Date.Date;
                 blocks.Append("<div class=\"day\"><h3>").Append(DayLabel(file.Date)).Append("</h3><div class=\"tiles\">");
             }
-            Tile(blocks, file, listing, sizes, square);
+            Tile(blocks, file, listing, sizes, square, cut);
         }
         if (day != null) blocks.Append("</div></div>");
         blocks.Append("</div><div id=\"more\">");
@@ -304,6 +322,8 @@ public sealed partial class LegacyViewer
             page.Append(" <div class=\"segments\">");
             Segment(page, listing with { Deep = false }, "Папка", !listing.Deep);
             Segment(page, listing with { Deep = true }, "З підпапками", listing.Deep);
+            page.Append("</div> <div class=\"segments\">");
+            Link(page, "/upload?p=" + Uri.EscapeDataString(listing.Folder), "+", " title=\"Додати фото з цього пристрою\"");
             page.Append("</div>");
         }
         page.Append("</div>").Append(blocks);
@@ -355,11 +375,11 @@ public sealed partial class LegacyViewer
     }
 
     private static void Tile(StringBuilder page, MediaFile file, Listing listing, Dictionary<string, PictureSize> sizes,
-        bool square)
+        bool square, bool cut)
     {
         page.Append("<a class=\"tile\" id=\"").Append(Anchor(file.FilePath)).Append("\" data-f=\"").Append(E(file.FilePath))
             .Append("\" href=\"").Append(E(listing.Url("/view", ("f", file.FilePath)))).Append("\"><span class=\"picture\"><img src=\"")
-            .Append(E(PictureUrl(file.FilePath, file.Modified, TileSize))).Append('"');
+            .Append(E(PictureUrl(file.FilePath, file.Modified, cut ? SquareSize : TileSize))).Append('"');
         var known = sizes.TryGetValue(file.FilePath, out var size);
         if (square) page.Append($" style=\"{SquareCrop(known ? size : null)}\"");
         else if (known)
@@ -432,7 +452,10 @@ public sealed partial class LegacyViewer
             .Append(Nav($"{index + 1} з {files.Count}", back, Title(listing)));
         page.Append("<div class=\"stage\" id=\"stage\">");
         var box = size == null ? "" : $" data-w=\"{size.Width}\" data-h=\"{size.Height}\"";
-        var picture = E(PictureUrl(file.FilePath, file.Modified, PhotoSize));
+        var fits = PhotoSizeFor(ctx);
+        // The script loads it when the photo is zoomed into.
+        var larger = fits < PhotoSize && (size == null || Math.Max(size.Width, size.Height) > fits);
+        var picture = E(PictureUrl(file.FilePath, file.Modified, fits));
         var facts = file.Type == "video" ? await _video.FactsAsync(file.FilePath) : null;
         // Without FFmpeg nobody can look inside, and the name is all there is to go by.
         var original = file.Type == "video" && PlayableVideo.Contains(Path.GetExtension(file.FilePath)) && (facts?.PlaysAsIs ?? true);
@@ -440,19 +463,26 @@ public sealed partial class LegacyViewer
         var converted = facts != null && (!original || Look.Of(ctx).Convert || ctx.Request.Query["convert"] == "1");
         if (playable)
         {
+            // The address holds a signature, and one that is the same every time must not be
+            // compressed together with text from the request.
+            ctx.Items["plain"] = true;
             var source = E((converted ? "/video.m3u8?" : "/video?") + VideoQuery(file.FilePath, key));
             page.Append($"<video id=\"media\" controls preload=\"none\" width=\"320\" height=\"240\"{box} poster=\"{picture}\" src=\"{source}\"");
             // Should the device refuse the original after all, the script goes over to this one.
             if (!converted && facts != null) page.Append($" data-alt=\"{E("/video.m3u8?" + VideoQuery(file.FilePath, key))}\"");
             page.Append("></video>");
         }
-        else page.Append($"<img id=\"media\"{box} src=\"{picture}\" alt=\"{E(file.FileName)}\">");
+        else
+        {
+            if (larger) box += $" data-full=\"{E(PictureUrl(file.FilePath, file.Modified, PhotoSize))}\"";
+            page.Append($"<img id=\"media\"{box} src=\"{picture}\" alt=\"{E(file.FileName)}\">");
+        }
         page.Append("</div><div class=\"bottom\">");
-        Arrow(page, "prev", "Попереднє", before, listing);
+        Arrow(page, "prev", "Попереднє", before, listing, fits);
         BarButton(page, file.Tags.Favorite ? "unfavorite" : "favorite", "favorites",
             file.Tags.Favorite ? "Прибрати з улюблених" : "До улюблених", file.Tags.Favorite);
         BarButton(page, "delete", "trash", "Видалити", false);
-        Arrow(page, "next", "Наступне", after, listing);
+        Arrow(page, "next", "Наступне", after, listing, fits);
         page.Append("</div>");
 
         var tags = file.Tags;
@@ -479,7 +509,10 @@ public sealed partial class LegacyViewer
         {
             page.Append("<ul class=\"group\">");
             Row(page, OriginalUrl(file.FilePath), $"Оригінал ({SizeLabel(file.Size)})", null, "action");
-            page.Append("</ul><p class=\"note\">Щоб зберегти, утримуйте палець на фото й виберіть «Зберегти зображення».</p>");
+            if (larger) Do(page, "save", "Зберегти копію для «Фото»");
+            page.Append("</ul><p class=\"note\">").Append(larger
+                ? $"Тут фото під розмір екрана. Копія для «Фото» більша, до {PhotoSize} точок."
+                : "Щоб зберегти, утримуйте палець на фото й виберіть «Зберегти зображення».").Append("</p>");
         }
         else if (playable)
         {
@@ -630,9 +663,7 @@ public sealed partial class LegacyViewer
 
         var files = form["f"].OfType<string>().Where(IsLibraryMedia).Select(p => new FileInfo(p))
             .Select(i => new Copy(i.FullName, i.Length, i.LastWriteTime)).ToList();
-        var back = form["back"].ToString();
-        // Only ever a listing of this site, whatever the form says.
-        if (!back.StartsWith("/list", StringComparison.Ordinal)) back = "/";
+        var back = Local(form["back"], "/");
         var fields = new StringBuilder("<form action=\"/save\" method=\"post\"><input type=\"hidden\" name=\"back\" value=\"")
             .Append(E(back)).Append("\">");
         foreach (var file in files)
@@ -750,8 +781,13 @@ public sealed partial class LegacyViewer
 
     private async Task Picture(HttpContext ctx, string path)
     {
-        var size = Number(ctx.Request.Query["size"]) switch { PhotoSize => PhotoSize, CoverSize => CoverSize, _ => TileSize };
-        var picture = IsLibraryMedia(path) ? await _thumbnails.GetThumbnailPath(path, size, ctx.RequestAborted) : null;
+        var size = Number(ctx.Request.Query["size"]) switch
+        {
+            PhotoSize => PhotoSize, MediumPhotoSize => MediumPhotoSize, SmallPhotoSize => SmallPhotoSize,
+            CoverSize => CoverSize, SquareSize => SquareSize, _ => TileSize
+        };
+        var picture = IsLibraryMedia(path)
+            ? await _thumbnails.GetThumbnailPath(path, size, ctx.RequestAborted, square: size == SquareSize) : null;
         if (picture == null) { ctx.Response.StatusCode = StatusCodes.Status404NotFound; return; }
         // The address carries the file's modified time, so what is behind it does not change.
         ctx.Response.Headers.CacheControl = "private, max-age=31536000";
@@ -759,6 +795,16 @@ public sealed partial class LegacyViewer
         await Results.File(picture, "image/jpeg", lastModified: written,
             entityTag: new EntityTagHeaderValue($"\"{written.Ticks:x}\"")).ExecuteAsync(ctx);
     }
+
+    /// <summary>The longer side of the device's screen in its own pixels, or 0 before the script has said.</summary>
+    private static int Screen(HttpContext ctx) => Number(ctx.Request.Cookies[ScreenCookie]);
+
+    private static int PhotoSizeFor(HttpContext ctx) => Screen(ctx) switch
+    {
+        > 0 and <= SmallPhotoSize => SmallPhotoSize,
+        > 0 and <= MediumPhotoSize => MediumPhotoSize,
+        _ => PhotoSize
+    };
 
     /// <summary>The photo's own file, for saving it at full size.</summary>
     private async Task Original(HttpContext ctx, string path)
@@ -925,13 +971,13 @@ public sealed partial class LegacyViewer
     private static void Segment(StringBuilder page, Listing listing, string text, bool on) =>
         Link(page, listing.Url(), text, on ? " class=\"on\"" : "");
 
-    private static void Arrow(StringBuilder page, string id, string title, MediaFile? to, Listing listing)
+    private static void Arrow(StringBuilder page, string id, string title, MediaFile? to, Listing listing, int size)
     {
         if (to == null) { page.Append($"<span class=\"arrow {id}\"><i></i></span>"); return; }
         page.Append($"<a class=\"arrow {id}\" id=\"{id}\" title=\"{title}\" href=\"")
             .Append(E(listing.Url("/view", ("f", to.FilePath)))).Append('"');
         if (to.Type == "image")
-            page.Append(" data-img=\"").Append(E(PictureUrl(to.FilePath, to.Modified, PhotoSize))).Append('"');
+            page.Append(" data-img=\"").Append(E(PictureUrl(to.FilePath, to.Modified, size))).Append('"');
         page.Append("><i></i></a>");
     }
 
@@ -995,6 +1041,8 @@ public sealed partial class LegacyViewer
         var css = look.Flat ? "ios7" : "ios6";
         ctx.Response.ContentType = "text/html; charset=utf-8";
         ctx.Response.Headers.CacheControl = "private, no-cache";
+        // The script puts it into a page that has the rest already.
+        if (ctx.Request.Query.ContainsKey("part")) return Send(ctx, Encoding.UTF8.GetBytes(body.ToString()));
         var page = new StringBuilder("<!DOCTYPE html><html lang=\"uk\"><head><meta charset=\"utf-8\"><title>").Append(E(title)).Append("</title>")
             // Only a photo is worth zooming; elsewhere a double tap would shift the bars.
             .Append("<meta name=\"viewport\" content=\"width=device-width, initial-scale=1").Append(zoom ? "" : ", maximum-scale=1, user-scalable=no").Append("\">")
@@ -1006,7 +1054,26 @@ public sealed partial class LegacyViewer
             .Append($"<body class=\"{css}{(look.Dark ? " dark" : "")}{(tab != null ? " tabbed" : "")} {kind}\">").Append(body);
         if (tab != null) Tabs(page, tab, look);
         page.Append($"<script src=\"/viewer.js?{AssetVersion}\"></script></body></html>");
-        return ctx.Response.WriteAsync(page.ToString(), ctx.RequestAborted);
+        return Send(ctx, Encoding.UTF8.GetBytes(page.ToString()));
+    }
+
+    /// <summary>
+    /// Writes text, compressed for a browser that takes it. Safe over HTTPS because the one secret
+    /// in it, the form token, is different every time; see <see cref="Token"/>.
+    /// </summary>
+    private static async Task Send(HttpContext ctx, byte[] text)
+    {
+        ctx.Response.Headers.Vary = "Accept-Encoding";
+        if (text.Length >= MinZippedBytes && !ctx.Items.ContainsKey("plain")
+            && ctx.Request.Headers.AcceptEncoding.ToString().Contains("gzip", StringComparison.OrdinalIgnoreCase))
+        {
+            using var zipped = new MemoryStream();
+            using (var gzip = new GZipStream(zipped, CompressionLevel.Fastest, leaveOpen: true)) gzip.Write(text);
+            text = zipped.ToArray();
+            ctx.Response.Headers.ContentEncoding = "gzip";
+        }
+        ctx.Response.ContentLength = text.Length;
+        if (!HttpMethods.IsHead(ctx.Request.Method)) await ctx.Response.Body.WriteAsync(text, ctx.RequestAborted);
     }
 
     private static void Tabs(StringBuilder page, string current, Look look)
@@ -1034,7 +1101,9 @@ public sealed partial class LegacyViewer
     private static Task Static(HttpContext ctx, byte[] content, string type)
     {
         ctx.Response.Headers.CacheControl = "public, max-age=31536000";
-        return Results.Bytes(content, type).ExecuteAsync(ctx);
+        if (type.StartsWith("image/", StringComparison.Ordinal)) return Results.Bytes(content, type).ExecuteAsync(ctx);
+        ctx.Response.ContentType = type;
+        return Send(ctx, content);
     }
 
     private static byte[] Asset(string name)

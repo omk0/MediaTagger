@@ -1,4 +1,5 @@
 using System.Globalization;
+using System.Security.Cryptography;
 using System.Text;
 using MediaTagger.API.Models;
 using Microsoft.AspNetCore.Http.Features;
@@ -35,7 +36,7 @@ public sealed partial class LegacyViewer
             await Message(ctx, 400, "Забагато файлів", "Виберіть менше й спробуйте ще раз.");
             return;
         }
-        if (!Same(form["token"], Token(ctx)))
+        if (!IsToken(ctx, form["token"]))
         {
             await Message(ctx, 403, "Сторінка застаріла", "Відкрийте її ще раз і повторіть.");
             return;
@@ -412,7 +413,21 @@ public sealed partial class LegacyViewer
 
     private const string Done = "<button class=\"button right blue\" type=\"submit\">Готово</button>";
 
-    private static string Token(HttpContext ctx) => (string)ctx.Items["token"]!;
+    /// <summary>
+    /// A new one for every page. One that never changed could be guessed bit by bit from the
+    /// size of the compressed pages, by someone who can add text to them.
+    /// </summary>
+    private static string Token(HttpContext ctx)
+    {
+        var salt = Convert.ToHexString(RandomNumberGenerator.GetBytes(8));
+        return salt + "." + Sign((string)ctx.Items["secret"]!, "form:" + salt);
+    }
+
+    private static bool IsToken(HttpContext ctx, string? token)
+    {
+        var dot = token?.IndexOf('.') ?? -1;
+        return dot > 0 && Same(token![(dot + 1)..], Sign((string)ctx.Items["secret"]!, "form:" + token[..dot]));
+    }
 
     private static string Open(HttpContext ctx, string action) =>
         $"<form action=\"{action}\" method=\"post\">" + Hidden("token", Token(ctx));
