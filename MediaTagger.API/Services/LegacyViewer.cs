@@ -14,10 +14,9 @@ namespace MediaTagger.API.Services;
 /// <summary>
 /// Looking through the library in a browser too old for the React page (Safari on iOS 6):
 /// plain pages made here, on a port of their own, that look the way iOS 6 or iOS 7 did.
-/// It only shows and hands out copies. Nothing on this port changes a file or a tag, and the API
-/// itself does not answer on it.
+/// The API itself does not answer on it; what the pages can change is in LegacyViewer.Edit.cs.
 /// </summary>
-public sealed class LegacyViewer
+public sealed partial class LegacyViewer
 {
     public const int PageSize = 60;
     private const int TileHeight = 96;
@@ -25,6 +24,8 @@ public sealed class LegacyViewer
     private const int TileMaxWidth = 288;
     /// <summary>Twice the tile for a Retina screen, and small enough for 60 of them to fit an old phone's memory.</summary>
     private const int TileSize = 240;
+    /// <summary>For lists of names, which show hundreds of covers at once.</summary>
+    private const int CoverSize = 100;
     /// <summary>A 4:3 photo stays under the 2 megapixels the oldest devices decode at full detail.</summary>
     private const int PhotoSize = 1600;
     private const string CookieName = "mediatagger_viewer";
@@ -69,6 +70,8 @@ public sealed class LegacyViewer
         ["photos"] = "M3 6h24v18H3zM5.5 8.5v11l6-6 4.5 4.5 3-3 5.5 5.5v-12zM20 10a2 2 0 1 0 .01 0z",
         ["folders"] = "M3 7q0-2 2-2h6l3 3h11q2 0 2 2v13q0 2-2 2H5q-2 0-2-2z",
         ["favorites"] = "M15 26C6 19 3 15.500 3 11a6 6 0 0 1 12-2.500A6 6 0 0 1 27 11c0 4.500-3 8-12 15z",
+        ["library"] = "M7 3h16v2H7zM5 7h20v2H5zM3 11h24v14H3zM5.500 13.500v9l5-5 3 3 5-5 6 6v-8z",
+        ["trash"] = "M12 3h6l1 2h6v3H5V5h6zM7 10h16l-1.500 17h-13zM11 13l.7 11h1.600l-.6-11zM17.300 13l-.6 11h1.600l.7-11z",
         ["search"] = "M13 4a9 9 0 1 0 5.200 16.300l5.800 5.700 2.200-2.200-5.700-5.800A9 9 0 0 0 13 4zm0 3a6 6 0 1 1 0 12 6 6 0 0 1 0-12z",
         ["settings"] = "M13 3h4l.7 3.200 2.300 1 2.800-1.800 2.800 2.800-1.800 2.800 1 2.300 3.200.7v4l-3.200.7-1 2.300 1.800 2.800-2.800 2.800-2.800-1.800-2.300 1-.7 3.200h-4l-.7-3.200-2.300-1-2.800 1.800-2.800-2.800 1.800-2.800-1-2.300L2 18v-4l3.200-.7 1-2.300-1.800-2.800 2.800-2.800 2.800 1.800 2.300-1zM15 11a5 5 0 1 0 .01 0z"
     };
@@ -77,15 +80,32 @@ public sealed class LegacyViewer
     private readonly LibraryScope _scope;
     private readonly ThumbnailService _thumbnails;
     private readonly PictureSizeReader _sizes;
+    private readonly TagsService _tags;
+    private readonly FaceRecognitionService _faces;
+    private readonly FaceStore _faceStore;
+    private readonly PlaceSuggestionService _places;
+    private readonly MediaRename _rename;
+    private readonly MediaTrash _trash;
+    private readonly OldDeviceVideo _video;
+    /// <summary>Signs forms where there is no key to sign them with.</summary>
+    private readonly string _secret = Convert.ToHexString(RandomNumberGenerator.GetBytes(16));
     private readonly ILogger<LegacyViewer> _logger;
 
     public LegacyViewer(FileSystemService files, LibraryScope scope, ThumbnailService thumbnails,
-        PictureSizeReader sizes, ILogger<LegacyViewer> logger)
+        PictureSizeReader sizes, TagsService tags, FaceRecognitionService faces, FaceStore faceStore, PlaceSuggestionService places,
+        MediaRename rename, MediaTrash trash, OldDeviceVideo video, ILogger<LegacyViewer> logger)
     {
         _files = files;
         _scope = scope;
         _thumbnails = thumbnails;
         _sizes = sizes;
+        _tags = tags;
+        _faces = faces;
+        _faceStore = faceStore;
+        _places = places;
+        _rename = rename;
+        _trash = trash;
+        _video = video;
         _logger = logger;
     }
 
@@ -106,10 +126,15 @@ public sealed class LegacyViewer
         try { await Route(ctx, key, certificate); }
         // The page was left before its pictures arrived.
         catch (OperationCanceledException) when (ctx.RequestAborted.IsCancellationRequested) { }
+        catch (TagsFileUnreadableException ex)
+        {
+            _logger.LogWarning("Viewer edit refused: {Msg}", ex.Message);
+            await Message(ctx, 409, "Теги не збережено", "Файл _tags.json у цій папці пошкоджено. Виправте його на ПК.");
+        }
         catch (Exception ex) when (ex is IOException or UnauthorizedAccessException && !ctx.Response.HasStarted)
         {
             _logger.LogWarning("Viewer request failed: {Msg}", ex.Message);
-            await Message(ctx, 500, "Не вдалося прочитати файли", "Можливо, диск із фото не підключено.");
+            await Message(ctx, 500, "Не вдалося дістатися файлів", "Можливо, диск із фото не підключено або файл зайнятий.");
         }
     }
 
@@ -121,7 +146,8 @@ public sealed class LegacyViewer
         if (path == "/login" && HttpMethods.IsPost(ctx.Request.Method)) return Login(ctx, key, certificate != null);
         // Picked files come in a form because an address cannot hold hundreds of paths.
         var picked = path == "/save" && HttpMethods.IsPost(ctx.Request.Method);
-        if (!picked && !HttpMethods.IsGet(ctx.Request.Method) && !HttpMethods.IsHead(ctx.Request.Method))
+        var change = path is "/tag" or "/rename" or "/picked" or "/faces" or "/face" or "/places" && HttpMethods.IsPost(ctx.Request.Method);
+        if (!picked && !change && !HttpMethods.IsGet(ctx.Request.Method) && !HttpMethods.IsHead(ctx.Request.Method))
         {
             ctx.Response.StatusCode = StatusCodes.Status405MethodNotAllowed;
             return Task.CompletedTask;
@@ -134,14 +160,16 @@ public sealed class LegacyViewer
 
         var file = ctx.Request.Query["f"].ToString();
         // iOS plays a video in another process, which may come without the page's cookie.
-        var signed = path == "/video" && key != null
+        var signed = path is "/video" or "/video.m3u8" or "/video.ts" && key != null
             && Same(ctx.Request.Query["s"].ToString(), Sign(key, "video:" + file));
         var known = key == null || signed || Same(ctx.Request.Cookies[CookieName], Sign(key, "session"));
-        if (!Look.IsChosen(ctx) && path is "/" or "/list" or "/view" or "/search" or "/settings")
+        if (!Look.IsChosen(ctx) && path is "/" or "/list" or "/view" or "/search" or "/settings" or "/library")
             return Welcome(ctx, known ? StatusCodes.Status200OK : StatusCodes.Status401Unauthorized);
         if (!known)
             return LoginPage(ctx, StatusCodes.Status401Unauthorized, null, certificate != null);
 
+        ctx.Items["token"] = Sign(key ?? _secret, "form");
+        if (change) return Change(ctx, path);
         return path switch
         {
             "/" => Home(ctx),
@@ -149,6 +177,17 @@ public sealed class LegacyViewer
             "/search" => Search(ctx),
             "/settings" => Settings(ctx, certificate != null),
             "/view" => View(ctx, file, key, certificate != null),
+            "/library" => Library(ctx),
+            "/recaps" => Recaps(ctx),
+            "/faces" => Faces(ctx),
+            "/unnamed" => Unnamed(ctx),
+            "/photo-faces" => PhotoFaces(ctx, file),
+            "/places" => Places(ctx),
+            "/tag" => Tag(ctx, file),
+            "/rename" => RenamePage(ctx, file),
+            "/crop" => Crop(ctx, file),
+            "/video.m3u8" => Playlist(ctx, file, key),
+            "/video.ts" => Piece(ctx, file),
             "/save" => picked ? SavePicked(ctx) : SaveListing(ctx),
             "/img" => Picture(ctx, file),
             "/file" => Original(ctx, file),
@@ -170,7 +209,7 @@ public sealed class LegacyViewer
 
     private static Task Search(HttpContext ctx) =>
         Page(ctx, "Пошук", SearchBar(Nav("Пошук"), "")
-            .Append("<p class=\"note\">Шукає за іменем, місцем, компанією, альбомом і назвою файлу.</p>"), tab: "search");
+            .Append("<p class=\"note\">Шукає за іменем, місцем, компанією, альбомом і назвою файлу. Списки імен і місць — у бібліотеці.</p>"), tab: "search");
 
     private static StringBuilder SearchBar(StringBuilder page, string text) =>
         page.Append("<form class=\"search\" action=\"/list\" method=\"get\"><input type=\"search\" name=\"q\" autocorrect=\"off\" ")
@@ -250,7 +289,8 @@ public sealed class LegacyViewer
         var page = new StringBuilder();
         if (listing.Folder != null) Master(page, listing, folders);
         page.Append("<div id=\"detail\">");
-        page.Append(listing.Folder == null ? Nav(Title(listing), right: pick)
+        page.Append(listing.By != null || listing.Favorites ? Nav(Title(listing), Above(listing).Url, Above(listing).Text, pick)
+            : listing.Folder == null ? Nav(Title(listing), right: pick)
             : Nav(Title(listing), parent != null ? new Listing(parent, false, null, false, listing.Oldest).Url() : "/",
                 parent != null ? FolderName(parent) : "Папки", pick));
         if (listing.Query != null) SearchBar(page, listing.Query);
@@ -271,15 +311,15 @@ public sealed class LegacyViewer
         {
             var all = E(listing.Url("/save"));
             page.Append($"<noscript><p class=\"note\"><a href=\"{all}\">Зберегти всі ({files.Count})</a></p></noscript>")
-                .Append("<form class=\"bottom\" id=\"tray\" action=\"/save\" method=\"post\" style=\"display:none\" ")
-                .Append($"data-all=\"{all}\" data-count=\"{files.Count}\"><input type=\"hidden\" name=\"back\" value=\"")
+                .Append("<form class=\"bottom\" id=\"tray\" action=\"/picked\" method=\"post\" style=\"display:none\" ")
+                .Append($"data-all=\"{all}\" data-count=\"{files.Count}\">").Append(Hidden("token", Token(ctx))).Append("<input type=\"hidden\" name=\"back\" value=\"")
                 .Append(E(listing.Url("/list", ("page", $"{number}")))).Append("\"><div id=\"picked\"></div>")
                 .Append("<a class=\"button\" id=\"pick-all\" href=\"#\">Усі показані</a>")
                 .Append("<button class=\"button blue right\" id=\"pick-save\" type=\"submit\">Зберегти</button></form>");
         }
         page.Append("</div>");
         await Page(ctx, Title(listing), page, listing.Folder != null ? "list split" : "list",
-            listing.Folder != null ? "folders" : listing.Query != null ? "search" : listing.Favorites ? "favorites" : "photos");
+            listing.Folder != null ? "folders" : listing.Query != null ? "search" : listing.Favorites || listing.By != null ? "library" : "photos");
     }
 
     /// <summary>
@@ -300,6 +340,12 @@ public sealed class LegacyViewer
                 StoredPath.Same(item, listing.Folder!) ? "current" : null);
         page.Append("</ul></div>");
     }
+
+    /// <summary>The library page a listing was opened from.</summary>
+    private static (string Url, string Text) Above(Listing listing) =>
+        listing.By == "recap" ? ("/recaps", "Спогади")
+        : LibraryKinds.FirstOrDefault(k => k.By == listing.By) is { Kind: not null } kind ? ("/library?kind=" + kind.Kind, kind.Title)
+        : ("/library", "Назад");
 
     /// <summary>The folder above, unless that is outside the library.</summary>
     private string? Parent(string? folder)
@@ -363,8 +409,14 @@ public sealed class LegacyViewer
         var index = files.FindIndex(f => StoredPath.Same(f.FilePath, path));
         if (index < 0)
         {
-            await Message(ctx, 404, "Файлу тут уже немає", "Поверніться до списку й відкрийте його ще раз.");
-            return;
+            // A tag taken off, and the photo is no longer in the listing it was opened from.
+            if (Find(path) is not { } alone)
+            {
+                await Message(ctx, 404, "Файлу тут уже немає", "Поверніться до списку й відкрийте його ще раз.");
+                return;
+            }
+            files = new List<MediaFile> { alone };
+            index = 0;
         }
 
         var file = files[index];
@@ -373,34 +425,56 @@ public sealed class LegacyViewer
         var size = (await SizesOf(new[] { file }, ctx.RequestAborted)).GetValueOrDefault(file.FilePath);
         var back = listing.Url("/list", ("page", $"{index / PageSize + 1}")) + "#" + Anchor(file.FilePath);
 
-        var page = Nav($"{index + 1} з {files.Count}", back, Title(listing));
+        var here = listing.Url("/view", ("f", file.FilePath));
+        var rest = after ?? before;
+        var page = new StringBuilder(Open(ctx, "/picked")).Append(Hidden("f", file.FilePath)).Append(Hidden("back", here))
+            .Append(Hidden("after", rest != null ? listing.Url("/view", ("f", rest.FilePath)) : listing.Url()))
+            .Append(Nav($"{index + 1} з {files.Count}", back, Title(listing)));
         page.Append("<div class=\"stage\" id=\"stage\">");
         var box = size == null ? "" : $" data-w=\"{size.Width}\" data-h=\"{size.Height}\"";
         var picture = E(PictureUrl(file.FilePath, file.Modified, PhotoSize));
-        var playable = file.Type == "video" && PlayableVideo.Contains(Path.GetExtension(file.FilePath));
+        var facts = file.Type == "video" ? await _video.FactsAsync(file.FilePath) : null;
+        // Without FFmpeg nobody can look inside, and the name is all there is to go by.
+        var original = file.Type == "video" && PlayableVideo.Contains(Path.GetExtension(file.FilePath)) && (facts?.PlaysAsIs ?? true);
+        var playable = original || facts != null;
+        var converted = facts != null && (!original || Look.Of(ctx).Convert || ctx.Request.Query["convert"] == "1");
         if (playable)
         {
-            var source = $"/video?f={Uri.EscapeDataString(file.FilePath)}"
-                + (key == null ? "" : "&s=" + Sign(key, "video:" + file.FilePath));
-            page.Append($"<video id=\"media\" controls preload=\"none\" width=\"320\" height=\"240\"{box} poster=\"{picture}\" src=\"{E(source)}\"></video>");
+            var source = E((converted ? "/video.m3u8?" : "/video?") + VideoQuery(file.FilePath, key));
+            page.Append($"<video id=\"media\" controls preload=\"none\" width=\"320\" height=\"240\"{box} poster=\"{picture}\" src=\"{source}\"");
+            // Should the device refuse the original after all, the script goes over to this one.
+            if (!converted && facts != null) page.Append($" data-alt=\"{E("/video.m3u8?" + VideoQuery(file.FilePath, key))}\"");
+            page.Append("></video>");
         }
         else page.Append($"<img id=\"media\"{box} src=\"{picture}\" alt=\"{E(file.FileName)}\">");
         page.Append("</div><div class=\"bottom\">");
         Arrow(page, "prev", "Попереднє", before, listing);
+        BarButton(page, file.Tags.Favorite ? "unfavorite" : "favorite", "favorites",
+            file.Tags.Favorite ? "Прибрати з улюблених" : "До улюблених", file.Tags.Favorite);
+        BarButton(page, "delete", "trash", "Видалити", false);
         Arrow(page, "next", "Наступне", after, listing);
         page.Append("</div>");
 
         var tags = file.Tags;
         page.Append("<ul class=\"group\">");
-        Fact(page, "Файл", file.FileName);
-        Fact(page, "Дата", DayLabel(file.Date) + file.Date.ToString(", HH:mm", CultureInfo.InvariantCulture));
-        Fact(page, "Люди", string.Join(", ", tags.People));
-        Fact(page, "Фотограф", tags.Photographer);
-        Fact(page, "Місце", tags.Place);
-        Fact(page, "Компанії", string.Join(", ", tags.Groups));
-        Fact(page, "Альбоми", string.Join(", ", tags.Albums));
-        Fact(page, "Нотатки", tags.Notes);
-        page.Append("</ul>");
+        var way = $"?f={Uri.EscapeDataString(file.FilePath)}&back={Uri.EscapeDataString(here)}";
+        void Edit(string kind, string name, string? value) => Fact(page, name, value, $"/tag{way}&kind={kind}");
+        Edit("people", "Люди", string.Join(", ", tags.People));
+        Edit("place", "Місце", tags.Place);
+        Edit("groups", "Компанії", string.Join(", ", tags.Groups));
+        Edit("albums", "Альбоми", string.Join(", ", tags.Albums));
+        Edit("photographer", "Фотограф", tags.Photographer);
+        Edit("notes", "Нотатки", tags.Notes);
+        Edit("date", "Дата", DayLabel(file.Date) + file.Date.ToString(", HH:mm", CultureInfo.InvariantCulture));
+        Edit("coordinates", "Координати", tags.Coordinates is { } at ? Point(at) : "");
+        Fact(page, "Файл", file.FileName, "/rename" + way);
+        if (!string.IsNullOrWhiteSpace(file.Exif?.Camera))
+            page.Append("<li class=\"fact\"><em>Камера</em> ").Append(E(file.Exif.Camera)).Append("</li>");
+        page.Append("</ul><ul class=\"group\">");
+        Row(page, "/photo-faces" + way, "Обличчя на фото");
+        // iOS opens this address in Maps by itself.
+        if (tags.Coordinates is { } spot) Row(page, "http://maps.apple.com/?ll=" + Point(spot).Replace(" ", "") + "&q=" + Point(spot).Replace(" ", ""), "Показати на мапі");
+        page.Append("<li><button type=\"submit\" name=\"do\" value=\"move\">Перемістити в папку<i class=\"more\"></i></button></li></ul>");
         if (file.Type == "image")
         {
             page.Append("<ul class=\"group\">");
@@ -409,20 +483,24 @@ public sealed class LegacyViewer
         }
         else if (playable)
         {
-            page.Append("<p class=\"note\">Старі пристрої відтворюють лише H.264 до 1080p; HEVC і 4K — ні.");
+            page.Append("<p class=\"note\">").Append(converted ? "Відео перетворюється на 720p під час перегляду, тож починається за кілька секунд."
+                : facts != null ? $"Це оригінал. Не відтворюється? <a href=\"{E(here + "&convert=1")}\">Перетворити</a>."
+                : "Старі пристрої відтворюють лише H.264 до 1080p.");
             if (offerCertificate)
                 page.Append(" Якщо не йде жодне відео, <a href=\"/certificate.cer\">встановіть сертифікат</a>.");
             page.Append("</p>");
         }
-        else page.Append("<p class=\"note\">Safari не відтворює відео цього формату, тож тут лише кадр.</p>");
+        else page.Append("<p class=\"note\">Відео не вдалося прочитати, тож тут лише кадр.</p>");
+        page.Append("</form>");
         await Page(ctx, file.FileName, page, "view", zoom: true);
     }
 
     // ── Look ─────────────────────────────────────────────────────────────────
 
     /// <summary>How the pages look on this device. It is kept there, in cookies, and nowhere else.</summary>
-    private sealed record Look(bool Flat, bool Dark, bool Square)
+    private sealed record Look(bool Flat, bool Dark, bool Square, bool Convert)
     {
+        public const string VideoCookie = "mediatagger_video";
         public const string LookCookie = "mediatagger_look", ThemeCookie = "mediatagger_theme", TilesCookie = "mediatagger_tiles";
 
         public static bool IsChosen(HttpContext ctx) => ctx.Request.Cookies[LookCookie] is "6" or "7";
@@ -430,7 +508,7 @@ public sealed class LegacyViewer
         public static Look Of(HttpContext ctx) => new(
             IsChosen(ctx) ? ctx.Request.Cookies[LookCookie] == "7" : !IsOldSystem(ctx),
             ctx.Request.Cookies[ThemeCookie] == "dark",
-            ctx.Request.Cookies[TilesCookie] != "whole");
+            ctx.Request.Cookies[TilesCookie] != "whole", ctx.Request.Cookies[VideoCookie] == "convert");
 
         /// <summary>iOS 6 and before call themselves "CPU iPhone OS 6_1 like Mac OS X", on an iPad "CPU OS 6_1".</summary>
         public static bool IsOldSystem(HttpContext ctx) =>
@@ -459,6 +537,7 @@ public sealed class LegacyViewer
         Keep("look", Look.LookCookie, "6", "7");
         Keep("theme", Look.ThemeCookie, "light", "dark");
         Keep("tiles", Look.TilesCookie, "square", "whole");
+        Keep("video", Look.VideoCookie, "original", "convert");
         var next = form["next"].ToString();
         // The first visit goes on to the start; nothing else may send the browser anywhere.
         ctx.Response.Redirect(next == "/" ? "/" : "/settings");
@@ -506,7 +585,10 @@ public sealed class LegacyViewer
         page.Append("</ul><ul class=\"group\">");
         Switch("theme", "Темна тема", look.Dark, "dark", "light");
         Switch("tiles", "Квадратні мініатюри", look.Square, "square", "whole");
-        page.Append("</ul></form><p class=\"note\">Без квадратних мініатюр фото у списку видно цілими. Параметри зберігаються лише на цьому пристрої.</p>");
+        page.Append("</ul><p class=\"note\">Без квадратних мініатюр фото у списку видно цілими.</p><h2>Відео</h2><ul class=\"group\">");
+        Switch("video", "Завжди в 720p", look.Convert, "convert", "original");
+        page.Append("</ul></form><p class=\"note\">Для iPhone 4, першого iPad і старіших, які не відтворюють 1080p, або для повільного Wi-Fi. ")
+            .Append("HEVC, 4K та інші незнайомі формати перетворюються завжди. Параметри зберігаються лише на цьому пристрої.</p>");
         page.Append("<h2>Як застосунок</h2><p class=\"note\">У Safari натисніть кнопку «Поділитися» й виберіть «На початковий екран»: ")
             .Append("сторінка відкриватиметься з іконки на весь екран.</p>");
         if (offerCertificate)
@@ -537,19 +619,10 @@ public sealed class LegacyViewer
     }
 
     /// <summary>The files picked on the page. They travel along in the form from step to step.</summary>
-    private async Task SavePicked(HttpContext ctx)
+    private async Task SavePicked(HttpContext ctx, IFormCollection? form = null)
     {
-        if (ctx.Features.Get<IHttpMaxRequestBodySizeFeature>() is { IsReadOnly: false } limit)
-            limit.MaxRequestBodySize = MaxPickBytes;
-        IFormCollection form;
-        try
-        {
-            form = await new FormFeature(ctx.Request, new FormOptions
-            {
-                ValueCountLimit = MaxPicked, BufferBodyLengthLimit = MaxPickBytes
-            }).ReadFormAsync(ctx.RequestAborted);
-        }
-        catch (Exception ex) when (ex is InvalidOperationException or InvalidDataException or BadHttpRequestException)
+        form ??= await ReadForm(ctx, MaxPickBytes);
+        if (form == null)
         {
             await Message(ctx, 400, "Забагато файлів", "Виберіть менше або збережіть увесь список.");
             return;
@@ -677,7 +750,7 @@ public sealed class LegacyViewer
 
     private async Task Picture(HttpContext ctx, string path)
     {
-        var size = ctx.Request.Query["size"] == $"{PhotoSize}" ? PhotoSize : TileSize;
+        var size = Number(ctx.Request.Query["size"]) switch { PhotoSize => PhotoSize, CoverSize => CoverSize, _ => TileSize };
         var picture = IsLibraryMedia(path) ? await _thumbnails.GetThumbnailPath(path, size, ctx.RequestAborted) : null;
         if (picture == null) { ctx.Response.StatusCode = StatusCodes.Status404NotFound; return; }
         // The address carries the file's modified time, so what is behind it does not change.
@@ -704,9 +777,32 @@ public sealed class LegacyViewer
         await Results.File(Path.GetFullPath(path), type, enableRangeProcessing: true).ExecuteAsync(ctx);
     }
 
+    private static string VideoQuery(string path, string? key) =>
+        "f=" + Uri.EscapeDataString(path) + (key == null ? "" : "&s=" + Sign(key, "video:" + path));
+
+    /// <summary>The converted video, as a list of pieces that are made when they are asked for.</summary>
+    private async Task Playlist(HttpContext ctx, string path, string? key)
+    {
+        if (!IsLibraryMedia(path) || await _video.FactsAsync(path) is not { } facts) { await NotFound(ctx); return; }
+        ctx.Response.ContentType = "application/vnd.apple.mpegurl";
+        ctx.Response.Headers.CacheControl = "private, no-cache";
+        var query = VideoQuery(path, key);
+        await ctx.Response.WriteAsync(OldDeviceVideo.Playlist(facts, n => $"video.ts?{query}&n={n}"), ctx.RequestAborted);
+    }
+
+    private async Task Piece(HttpContext ctx, string path)
+    {
+        var piece = IsLibraryMedia(path) && int.TryParse(ctx.Request.Query["n"], NumberStyles.None, CultureInfo.InvariantCulture, out var number)
+            ? await _video.PieceAsync(path, number, ctx.RequestAborted) : null;
+        if (piece == null) { ctx.Response.StatusCode = StatusCodes.Status404NotFound; return; }
+        ctx.Response.Headers.CacheControl = "private, max-age=3600";
+        await Results.File(piece, "video/MP2T", enableRangeProcessing: true).ExecuteAsync(ctx);
+    }
+
     private List<MediaFile> Files(Listing listing)
     {
-        var files = listing.Folder != null ? _files.GetMediaFiles(listing.Folder, listing.Deep)
+        var files = listing.By != null ? _files.Across(_scope.Roots()).Where(Keeps(listing)).ToList()
+            : listing.Folder != null ? _files.GetMediaFiles(listing.Folder, listing.Deep)
             : _files.Search(new SearchRequest
             {
                 RootPaths = _scope.Roots().ToList(),
@@ -839,14 +935,19 @@ public sealed class LegacyViewer
         page.Append("><i></i></a>");
     }
 
-    private static void Fact(StringBuilder page, string name, string? value)
-    {
-        if (!string.IsNullOrWhiteSpace(value))
-            page.Append("<li class=\"fact\"><em>").Append(name).Append("</em> ").Append(E(value)).Append("</li>");
-    }
+    private static void BarButton(StringBuilder page, string act, string glyph, string title, bool on) =>
+        page.Append($"<button class=\"tool{(on ? " lit" : "")}\" type=\"submit\" name=\"do\" value=\"{act}\" title=\"{title}\">")
+            .Append($"<svg width=\"26\" height=\"26\" viewBox=\"0 0 30 30\"><path fill-rule=\"evenodd\" d=\"{Glyphs[glyph]}\"/></svg></button>");
+
+    /// <summary>One thing known about the photo; a tap opens the page that changes it.</summary>
+    private static void Fact(StringBuilder page, string name, string? value, string url) =>
+        page.Append("<li class=\"tag\"><a href=\"").Append(E(url)).Append("\"><em>").Append(name).Append("</em>")
+            .Append(string.IsNullOrWhiteSpace(value) ? "<span class=\"none\">—</span>" : E(value)).Append("<b></b></a></li>");
 
     private static string Title(Listing listing) =>
-        listing.Folder != null ? FolderName(listing.Folder)
+        listing.By == "recap" ? RecapBuilder.Kinds.FirstOrDefault(k => k.Id == listing.Name).Title ?? "Спогади"
+        : listing.By != null ? listing.Name ?? ""
+        : listing.Folder != null ? FolderName(listing.Folder)
         : !string.IsNullOrWhiteSpace(listing.Query) ? listing.Query.Trim()
         : listing.Favorites ? "Улюблені" : "Усі фото";
 
@@ -924,7 +1025,7 @@ public sealed class LegacyViewer
         }
         Tab("photos", "/list", "Фото");
         Tab("folders", "/", "Папки");
-        Tab("favorites", "/list?fav=1", "Улюблені");
+        Tab("library", "/library", "Бібліотека");
         Tab("search", "/search", "Пошук");
         Tab("settings", "/settings", "Параметри");
         page.Append("</div>");
@@ -948,12 +1049,19 @@ public sealed class LegacyViewer
     /// <summary>What is being looked through. It travels in every address, so the server keeps no state.</summary>
     private sealed record Listing(string? Folder, bool Deep, string? Query, bool Favorites, bool Oldest)
     {
+        /// <summary>person, place, group, album or recap; <see cref="Name"/> says which one.</summary>
+        public string? By { get; init; }
+        public string? Name { get; init; }
+
         public static Listing From(IQueryCollection query)
         {
             var folder = query["p"].ToString();
             var search = query["q"].ToString();
             return new Listing(folder.Length > 0 ? folder : null, query["deep"] == "1",
-                search.Length > 0 ? search : null, query["fav"] == "1", query["old"] == "1");
+                search.Length > 0 ? search : null, query["fav"] == "1", query["old"] == "1")
+            {
+                By = query["by"].ToString() is { Length: > 0 } by ? by : null, Name = query["name"]
+            };
         }
 
         public string Url(string page = "/list", params (string Name, string Value)[] extra)
@@ -962,6 +1070,7 @@ public sealed class LegacyViewer
             if (Folder != null) parts.Add(("p", Folder));
             if (Deep) parts.Add(("deep", "1"));
             if (Query != null) parts.Add(("q", Query));
+            if (By != null) { parts.Add(("by", By)); parts.Add(("name", Name ?? "")); }
             if (Favorites) parts.Add(("fav", "1"));
             if (Oldest) parts.Add(("old", "1"));
             parts.AddRange(extra);

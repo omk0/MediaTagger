@@ -20,6 +20,8 @@ builder.Services.AddSingleton<ScanProgress>();
 builder.Services.AddSingleton<ExifCache>();
 builder.Services.AddSingleton<PictureSizeReader>();
 builder.Services.AddSingleton<LegacyViewer>();
+builder.Services.AddSingleton<OldDeviceVideo>();
+builder.Services.AddSingleton<MediaTrash>();
 builder.Services.AddSingleton<TagsService>();
 builder.Services.AddSingleton<LibraryIndex>();
 builder.Services.AddSingleton<FileSystemService>();

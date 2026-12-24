@@ -41,6 +41,38 @@ button, input { border-radius: 0; }
 .fact { padding: 9px 10px 9px 112px; font-size: 15px; line-height: 20px; word-wrap: break-word; }
 .fact em { float: left; width: 94px; margin-left: -102px; font-size: 13px; text-align: right; }
 .field { display: block; width: 100%; height: 44px; padding: 0 10px; border: 0; background: transparent; font-size: 17px; -webkit-appearance: none; -webkit-box-sizing: border-box; box-sizing: border-box; }
+.number { float: right; margin-left: 8px; font-weight: 400; }
+.group .more { position: absolute; top: 50%; -webkit-transform: rotate(45deg); transform: rotate(45deg); }
+.group .iconed button { padding-left: 48px; }
+.group button > .folder { position: absolute; left: 12px; }
+textarea.field { height: auto; padding-top: 10px; padding-bottom: 10px; resize: none; font-family: inherit; }
+.tag em { float: left; width: 94px; margin-left: -102px; font-size: 13px; text-align: right; }
+.group .tag a { min-height: 20px; padding: 11px 30px 11px 112px; font-size: 15px; line-height: 20px; }
+
+/* Checkboxes: the box itself is out of sight, and the mark beside it shows its state. */
+.tick label { position: relative; display: block; min-height: 22px; padding: 11px 44px 11px 10px; font-size: 17px; line-height: 22px; word-wrap: break-word; cursor: pointer; }
+.tick input, .confirm input { position: absolute; left: 0; top: 0; width: 1px; height: 1px; margin: 0; opacity: 0; }
+.tick b { display: none; position: absolute; right: 16px; top: 50%; width: 6px; height: 13px; margin-top: -10px; border: solid; border-width: 0 3px 3px 0; -webkit-transform: rotate(45deg); transform: rotate(45deg); }
+.tick input:checked ~ b { display: block; }
+
+/* Small pictures: squares filled from the middle */
+.cover { display: block; background-position: 50% 50%; background-repeat: no-repeat; -webkit-background-size: cover; background-size: cover; }
+.group .covered a { min-height: 22px; padding: 17px 30px 17px 66px; }
+.covered .cover { position: absolute; left: 10px; top: 6px; width: 44px; height: 44px; }
+.strip { padding: 12px 8px 4px; font-size: 15px; text-align: center; }
+.strip .cover { display: inline-block; width: 56px; height: 56px; margin: 2px; vertical-align: middle; }
+.strip + .note { margin-top: 12px; }
+.portrait { margin: 18px 0 6px; text-align: center; }
+.portrait img { border-radius: 80px; }
+.picks { overflow: hidden; padding: 0 5px; }
+.confirm { float: left; width: 33.3333%; padding: 4px; -webkit-box-sizing: border-box; box-sizing: border-box; font-size: 13px; text-align: center; }
+.confirm label { position: relative; display: block; cursor: pointer; }
+.confirm .cover { padding-top: 100%; opacity: .4; }
+.confirm input:checked ~ .cover { opacity: 1; }
+.confirm b { display: none; position: absolute; right: 5px; bottom: 5px; width: 22px; height: 22px; border-radius: 11px; background: #007aff; }
+.confirm b:after { content: ''; position: absolute; left: 8px; top: 4px; width: 5px; height: 10px; border: solid #fff; border-width: 0 2px 2px 0; -webkit-transform: rotate(45deg); transform: rotate(45deg); }
+.confirm input:checked ~ b { display: block; }
+.confirm a { display: block; padding: 6px 0 8px; }
 .count { margin: 0; padding: 14px 10px 18px; font-size: 17px; text-align: center; }
 .tools { padding: 8px 4px 2px; text-align: center; }
 .segments { display: inline-block; margin: 0 3px 6px; overflow: hidden; font-size: 0; vertical-align: top; }
@@ -85,7 +117,8 @@ button, input { border-radius: 0; }
 .view .nav { position: absolute; }
 .view .nav, .view .bottom { -webkit-transition: opacity .3s; transition: opacity .3s; }
 .bare .nav, .bare .bottom { opacity: 0; pointer-events: none; }
-.arrow { display: inline-block; width: 90px; height: 44px; }
+.arrow, .tool { display: inline-block; width: 70px; height: 44px; margin: 0; padding: 0; border: 0; background: transparent; vertical-align: top; }
+.tool svg { display: block; margin: 8px auto 0; }
 .arrow i { display: inline-block; }
 span.arrow { opacity: .3; }
 
@@ -122,6 +155,7 @@ span.arrow { opacity: .3; }
 }
 @media (min-width: 480px) {
   .square .tile { width: 16.6666%; }
+  .confirm { width: 20%; }
   .nav h1 { margin: 0 130px; }
   .back span { max-width: 100px; }
 }
@@ -132,6 +166,8 @@ span.arrow { opacity: .3; }
   .back span { max-width: 170px; }
   .tabs a { float: none; display: inline-block; width: 76px; margin: 0 17px; }
   .phone { -webkit-transform: none; }
+  .confirm { width: 16.6666%; }
+  .picks { padding: 0 40px; }
   .choices { padding-top: 20px; }
   .choice { width: 200px; }
 }

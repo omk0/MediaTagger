@@ -139,6 +139,60 @@ public class FaceRecognitionService
         };
     }
 
+    /// <summary>
+    /// Remembers each face as the person given and, when asked, tags the files.
+    /// <see cref="TagsWriteResult.Updated"/> counts the faces.
+    /// </summary>
+    public TagsWriteResult Accept(IReadOnlyList<FaceDecision> items, bool applyTags = true)
+    {
+        foreach (var item in items) _store.SetLabel(item.FaceId, item.Person.Trim());
+
+        var result = new TagsWriteResult { Updated = items.Count };
+        if (applyTags)
+        {
+            foreach (var group in items.GroupBy(i => i.Person.Trim(), StringComparer.OrdinalIgnoreCase))
+            {
+                var written = _tags.AddTagsToFiles(group.Select(i => i.FilePath).Distinct(StringComparer.OrdinalIgnoreCase),
+                    new BulkTagsRequest { People = new List<string> { group.Key } });
+                foreach (var (path, added) in written.RuleGroups)
+                    result.RuleGroups[path] = result.RuleGroups.TryGetValue(path, out var had)
+                        ? had.Union(added, StringComparer.OrdinalIgnoreCase).ToList()
+                        : added;
+            }
+        }
+        return result;
+    }
+
+    /// <summary>Faces from photos that nobody named and nobody is suggested for.</summary>
+    public async Task<List<FaceSuggestion>> UnnamedAsync(IReadOnlyList<string> roots, int limit)
+    {
+        var files = new List<(string Path, long Size, long Mtime)>();
+        foreach (var root in roots)
+        {
+            if (!Directory.Exists(root)) continue;
+            foreach (var file in _fs.GetMediaFiles(root, recursive: true))
+            {
+                if (file.Type != "image") continue;
+                files.Add((file.FilePath, file.Size, FaceIndexer.MtimeOf(file)));
+            }
+        }
+        var namedOrProposed = await NamedOrProposedFaceIdsAsync(roots);
+        var faces = _store.UnnamedPhotos(files, namedOrProposed, limit);
+        return faces.Select(item => new FaceSuggestion
+        {
+            FaceId = item.Face.Id,
+            FilePath = item.FilePath,
+            FileName = Path.GetFileName(item.FilePath),
+            Type = "image",
+            X = item.Face.X,
+            Y = item.Face.Y,
+            W = item.Face.W,
+            H = item.Face.H,
+            Width = item.Width,
+            Height = item.Height
+        }).ToList();
+    }
+
     /// <summary>Faces the model already named or would offer as a suggestion. The unnamed queue skips them.</summary>
     public async Task<HashSet<long>> NamedOrProposedFaceIdsAsync(IReadOnlyList<string> roots)
     {

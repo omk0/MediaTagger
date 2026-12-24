@@ -20,6 +20,17 @@ public sealed class LegacyViewerTests : IAsyncLifetime
     private readonly LibraryWorld _world = new();
     private WebApplication _app = null!;
     private HttpClient _http = null!;
+    private FaceStore _faces = null!;
+    private OldDeviceVideo _video = null!;
+    private readonly List<string> _deleted = new();
+
+    /// <summary>Keeps test files out of the real recycle bin.</summary>
+    private sealed class TestTrash : MediaTrash
+    {
+        private readonly List<string> _deleted;
+        public TestTrash(TagsService tags, FileSystemService files, List<string> deleted) : base(tags, files) => _deleted = deleted;
+        protected override void Send(string filePath) { File.Delete(filePath); _deleted.Add(filePath); }
+    }
 
     public async Task InitializeAsync()
     {
@@ -34,8 +45,16 @@ public sealed class LegacyViewerTests : IAsyncLifetime
 
         var builder = WebApplication.CreateBuilder();
         builder.WebHost.UseUrls($"http://127.0.0.1:{port}");
+        _faces = new FaceStore(_world.Locator, NullLogger<FaceStore>.Instance);
+        _video = new OldDeviceVideo(thumbnails, _world.Locator, NullLogger<OldDeviceVideo>.Instance);
+        var indexer = new FaceIndexer(_world.Files, _faces, new FaceAnalyzer(thumbnails, settings, NullLogger<FaceAnalyzer>.Instance),
+            settings, NullLogger<FaceIndexer>.Instance);
         builder.Services.AddSingleton(new LegacyViewer(_world.Files, new LibraryScope(settings), thumbnails,
-            new PictureSizeReader(_world.Exif, new ExifService(), thumbnails), NullLogger<LegacyViewer>.Instance));
+            new PictureSizeReader(_world.Exif, new ExifService(), thumbnails), _world.Tags,
+            new FaceRecognitionService(_world.Files, _faces, indexer, _world.Tags), _faces,
+            new PlaceSuggestionService(_world.Files, _world.Tags),
+            new MediaRename(_world.Tags, _faces, _world.Exif, new ExifService(), settings, _world.Files),
+            new TestTrash(_world.Tags, _world.Files, _deleted), _video, NullLogger<LegacyViewer>.Instance));
         _app = builder.Build();
         LegacyViewer.Use(_app, port, Key, new byte[] { 1, 2, 3 });
         _app.MapGet("/api/settings", () => "the API");
@@ -48,6 +67,8 @@ public sealed class LegacyViewerTests : IAsyncLifetime
     {
         _http.Dispose();
         await _app.DisposeAsync();
+        _video.Dispose();
+        _faces.Dispose();
         _world.Dispose();
     }
 
@@ -260,6 +281,177 @@ public sealed class LegacyViewerTests : IAsyncLifetime
         // The signature is for that one file.
         Assert.Equal(HttpStatusCode.Unauthorized, (await player.GetAsync(source.Replace("clip", "other"))).StatusCode);
         Assert.Equal(HttpStatusCode.Unauthorized, (await player.GetAsync(source.Replace("/video", "/img"))).StatusCode);
+    }
+
+    // ── Changes ──
+
+    private string? _token;
+
+    /// <summary>Posts a form the way a page does, with the token the pages carry.</summary>
+    private async Task<HttpResponseMessage> Post(string url, params (string Name, string Value)[] fields)
+    {
+        _token ??= Regex.Match(await _http.GetStringAsync("/list"), "name=\"token\" value=\"([^\"]+)").Groups[1].Value;
+        return await _http.PostAsync(url, new FormUrlEncodedContent(fields.Append(("token", _token))
+            .Select(f => KeyValuePair.Create(f.Item1, f.Item2))));
+    }
+
+    private FileTags TagsOf(string path) => _world.Tags.GetFileTags(path);
+
+    [Fact]
+    public async Task Changes_need_the_key_and_the_token_of_a_page()
+    {
+        var photo = Photo("a", "one.jpg", 40, 30);
+        var fields = new Dictionary<string, string> { ["f"] = photo, ["do"] = "favorite" };
+        Assert.Equal(HttpStatusCode.Unauthorized, (await _http.PostAsync("/picked", new FormUrlEncodedContent(fields))).StatusCode);
+        await SignIn(Key);
+        foreach (var url in new[] { "/picked", "/tag", "/rename", "/faces", "/face", "/places" })
+            Assert.Equal(HttpStatusCode.Forbidden, (await _http.PostAsync(url, new FormUrlEncodedContent(fields))).StatusCode);
+        Assert.False(TagsOf(photo).Favorite);
+        Assert.Equal(HttpStatusCode.Redirect, (await Post("/picked", ("f", photo), ("do", "favorite"))).StatusCode);
+        Assert.True(TagsOf(photo).Favorite);
+        // Nothing outside the library, and no address that is not here.
+        var outside = Path.Combine(_world.Library, "..", "outside.jpg");
+        File.WriteAllBytes(outside, new byte[] { 1 });
+        Assert.Equal(HttpStatusCode.NotFound, (await Post("/picked", ("f", outside), ("do", "delete-now"))).StatusCode);
+        Assert.Equal(HttpStatusCode.NotFound, (await Post("/tag", ("f", outside), ("kind", "notes"), ("value", "x"))).StatusCode);
+        Assert.True(File.Exists(outside));
+        foreach (var bad in new[] { "//evil.example", "/\\evil.example", "https://evil.example" })
+            Assert.Equal("/", (await Post("/picked", ("f", photo), ("do", "favorite"), ("back", bad))).Headers.Location?.ToString());
+    }
+
+    [Fact]
+    public async Task One_field_changes_and_the_rest_stays()
+    {
+        await SignIn(Key);
+        var dir = _world.Folder("t", new[]
+        {
+            ("one.jpg", new FileTags { People = { "Олег", "Марія" }, Place = "Київ", Notes = "було", Favorite = true }),
+            ("two.jpg", new FileTags { People = { "Ірина" } })
+        });
+        var photo = Path.Combine(dir, "one.jpg");
+        var page = await _http.GetStringAsync($"/tag?kind=people&f={Uri.EscapeDataString(photo)}");
+        Assert.Contains("value=\"Олег\" checked", page);
+        Assert.Contains("value=\"Ірина\">", page);
+
+        // Someone tagged on the PC while the page was open is not lost.
+        _world.Tags.EditFileTags(photo, t => t.People.Add("Петро"));
+        var saved = await Post("/tag", ("f", photo), ("kind", "people"), ("was", "Олег"), ("was", "Марія"), ("v", "Марія"),
+            ("new", "ірина, Новий"), ("back", "/view?f=x"));
+        Assert.Equal("/view?f=x", saved.Headers.Location?.ToString());
+        Assert.Equal(new[] { "Марія", "Петро", "Ірина", "Новий" }, TagsOf(photo).People);
+
+        await Post("/tag", ("f", photo), ("kind", "place"), ("v", "Львів, Ринок"));
+        await Post("/tag", ("f", photo), ("kind", "notes"), ("value", "рядок\r\nдругий"));
+        await Post("/tag", ("f", photo), ("kind", "coordinates"), ("value", "50.45, 30.5"), ("was", ""));
+        await Post("/tag", ("f", photo), ("kind", "date"), ("value", "2012-03-04T05:06"), ("was", "2020-01-01T00:00"));
+        var tags = TagsOf(photo);
+        Assert.Equal(("Львів, Ринок", "рядок\nдругий", 50.45, 30.5), (tags.Place, tags.Notes, tags.Coordinates!.Lat, tags.Coordinates.Lng));
+        Assert.Equal(new DateTime(2012, 3, 4, 5, 6, 0), tags.DateTaken);
+        Assert.True(tags.Favorite);
+
+        // The date shown is not saved unless it was changed, and nonsense is refused.
+        await Post("/tag", ("f", Path.Combine(dir, "two.jpg")), ("kind", "date"), ("value", "2020-01-01T00:00"), ("was", "2020-01-01T00:00"));
+        Assert.Null(TagsOf(Path.Combine(dir, "two.jpg")).DateTaken);
+        Assert.Equal(HttpStatusCode.BadRequest, (await Post("/tag", ("f", photo), ("kind", "coordinates"), ("value", "95, 1"))).StatusCode);
+        // Done with nothing chosen leaves the place; only its own button takes it off.
+        await Post("/tag", ("f", photo), ("kind", "place"), ("new", ""));
+        Assert.Equal("Львів, Ринок", TagsOf(photo).Place);
+        await Post("/tag", ("f", photo), ("kind", "place"), ("do", "clear"));
+        Assert.Equal("", TagsOf(photo).Place);
+    }
+
+    [Fact]
+    public async Task Picked_photos_are_tagged_moved_and_deleted_together()
+    {
+        await SignIn(Key);
+        var one = Photo("a", "one.jpg", 40, 30);
+        var two = Photo("a", "two.jpg", 40, 30);
+        Photo("b", "two.jpg", 30, 40);
+        var actions = await (await Post("/picked", ("f", one), ("f", two), ("back", "/list?old=1"))).Content.ReadAsStringAsync();
+        Assert.Contains("Вибрано: 2", actions);
+        Assert.Contains("name=\"kind\" value=\"people\"", await (await Post("/picked", ("f", one), ("do", "people"))).Content.ReadAsStringAsync());
+        await Post("/picked", ("f", one), ("f", two), ("do", "add"), ("kind", "people"), ("new", "Олег"));
+        Assert.Equal("Олег", Assert.Single(TagsOf(one).People));
+        Assert.Equal("Олег", Assert.Single(TagsOf(two).People));
+
+        // A name taken there stays where it was; the other one goes with its tags.
+        var b = Path.Combine(_world.Library, "b");
+        Assert.Contains("two.jpg", await (await Post("/picked", ("f", one), ("f", two), ("do", "move-here"), ("here", b))).Content.ReadAsStringAsync());
+        Assert.True(File.Exists(two));
+        Assert.Equal("Олег", Assert.Single(TagsOf(Path.Combine(b, "one.jpg")).People));
+        Assert.Equal(HttpStatusCode.NotFound, (await Post("/picked", ("f", two), ("do", "move-here"), ("here", Path.GetTempPath()))).StatusCode);
+
+        Assert.Contains("Видалити", await (await Post("/picked", ("f", two), ("do", "delete"))).Content.ReadAsStringAsync());
+        Assert.True(File.Exists(two));
+        Assert.Equal("/list", (await Post("/picked", ("f", two), ("do", "delete-now"), ("after", "/list"))).Headers.Location?.ToString());
+        Assert.Equal(two, Assert.Single(_deleted));
+
+        var renamed = await Post("/rename", ("f", Path.Combine(b, "one.jpg")), ("name", "море"), ("back", "/view?by=person&name=x&f=y"));
+        Assert.Contains("by=person", renamed.Headers.Location?.ToString());
+        Assert.Equal("Олег", Assert.Single(TagsOf(Path.Combine(b, "море.jpg")).People));
+        Assert.Equal(HttpStatusCode.Conflict, (await Post("/rename", ("f", Path.Combine(b, "море.jpg")), ("name", "two"))).StatusCode);
+    }
+
+    [Fact]
+    public async Task A_damaged_tags_file_is_left_alone()
+    {
+        await SignIn(Key);
+        var photo = Photo("a", "one.jpg", 40, 30);
+        var tags = Path.Combine(_world.Library, "a", "_tags.json");
+        File.WriteAllText(tags, "{ broken");
+        Assert.Equal(HttpStatusCode.Conflict, (await Post("/tag", ("f", photo), ("kind", "notes"), ("value", "x"))).StatusCode);
+        Assert.Equal("{ broken", File.ReadAllText(tags));
+    }
+
+    [Fact]
+    public async Task The_library_leads_to_photos_by_person_place_album_and_memory()
+    {
+        await SignIn(Key);
+        var today = DateTime.Now;
+        _world.Folder("l", new[]
+        {
+            ("p1.jpg", new FileTags { People = { "Олег" }, Place = "Київ", Albums = { "Літо" }, DateTaken = today.AddDays(-1) }),
+            ("p2.jpg", new FileTags { People = { "Олег", "Анна" }, Place = "Київ, Поділ", Groups = { "Друзі" }, DateTaken = today.AddYears(-3) })
+        });
+        Assert.Contains("/library?kind=people", Links(await _http.GetStringAsync("/library"), "/library"));
+        async Task<int> Count(string kind, string name)
+        {
+            var link = Links(await _http.GetStringAsync("/library?kind=" + kind), "/list?").Single(l => l.EndsWith("name=" + Uri.EscapeDataString(name)));
+            return Links(await _http.GetStringAsync(link), "/view?").Count;
+        }
+        Assert.Equal(2, await Count("people", "Олег"));
+        Assert.Equal(1, await Count("people", "Анна"));
+        // The place itself, not every place whose name starts the same.
+        Assert.Equal(1, await Count("places", "Київ"));
+        Assert.Equal(1, await Count("groups", "Друзі"));
+        Assert.Equal(1, await Count("albums", "Літо"));
+        var week = Links(await _http.GetStringAsync("/recaps"), "/list?").Single(l => l.EndsWith("last-week"));
+        var view = Links(await _http.GetStringAsync(week), "/view?");
+        // The neighbours on the photo page are those of the memory.
+        Assert.Contains("1 з 1", await _http.GetStringAsync(Assert.Single(view)));
+    }
+
+    [Fact]
+    public async Task Suggested_faces_are_named_or_turned_down()
+    {
+        await SignIn(Key);
+        var files = Enumerable.Range(0, 5).Select(i => Photo("f", $"p{i}.jpg", 80, 80)).ToList();
+        var ids = files.Select(path =>
+        {
+            var info = new FileInfo(path);
+            return _faces.Save(path, info.Length, info.LastWriteTimeUtc.Ticks, 1, 80, 80,
+                new[] { new DetectedFace(0.2f, 0.2f, 0.5f, 0.5f, 0.95f, new[] { 1f, 0f, 0f }) }).Faces[0].Id;
+        }).ToList();
+        await Post("/face", ("f", files[0]), ("id", $"{ids[0]}"), ("name", "Олег"), ("next", "/unnamed"));
+        Assert.Equal("Олег", Assert.Single(TagsOf(files[0]).People));
+        Assert.Equal("Олег", _faces.GetLabel(ids[0]));
+        Assert.Equal(HttpStatusCode.Redirect, (await Post("/faces", ("person", "Олег"), ("do", "yes"), ("i", $"{ids[1]}|{files[1]}"))).StatusCode);
+        Assert.Equal("Олег", Assert.Single(TagsOf(files[1]).People));
+        await Post("/faces", ("person", "Олег"), ("do", "no"), ("i", $"{ids[2]}|{files[2]}"));
+        Assert.True(_faces.IsRejected(ids[2], "Олег"));
+        Assert.Empty(TagsOf(files[2]).People);
+        Assert.Equal(HttpStatusCode.OK, (await _http.GetAsync("/faces")).StatusCode);
+        Assert.Equal("image/jpeg", (await _http.GetAsync($"/crop?f={Uri.EscapeDataString(files[0])}&x=0.2&y=0.2&w=0.5&h=0.5")).Content.Headers.ContentType?.MediaType);
     }
 
     [Fact]

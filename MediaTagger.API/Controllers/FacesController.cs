@@ -145,23 +145,7 @@ public class FacesController : ControllerBase
             .ToList();
         if (items.Count == 0) return BadRequest("Nothing to accept");
 
-        foreach (var item in items) _store.SetLabel(item.FaceId, item.Person.Trim());
-
-        var result = new TagsWriteResult { Updated = items.Count };
-        if (request.ApplyTags)
-        {
-            foreach (var group in items.GroupBy(i => i.Person.Trim(), StringComparer.OrdinalIgnoreCase))
-            {
-                var written = _tags.AddTagsToFiles(group.Select(i => i.FilePath).Distinct(StringComparer.OrdinalIgnoreCase),
-                    new BulkTagsRequest { People = new List<string> { group.Key } });
-                foreach (var (path, added) in written.RuleGroups)
-                    result.RuleGroups[path] = result.RuleGroups.TryGetValue(path, out var had)
-                        ? had.Union(added, StringComparer.OrdinalIgnoreCase).ToList()
-                        : added;
-            }
-        }
-
-        return Ok(result);
+        return Ok(_recognition.Accept(items, request.ApplyTags));
     }
 
     /// <summary>Renames people, or folds several names into one. Tags under the roots and confirmed faces both move.</summary>
@@ -189,31 +173,7 @@ public class FacesController : ControllerBase
     {
         var roots = FileSystemService.Collapse(rootPath);
         if (roots.Length == 0) return BadRequest("Folder not found");
-        var files = new List<(string Path, long Size, long Mtime)>();
-        foreach (var root in roots)
-        {
-            if (!Directory.Exists(root)) continue;
-            foreach (var file in _fs.GetMediaFiles(root, recursive: true))
-            {
-                if (file.Type != "image") continue;
-                files.Add((file.FilePath, file.Size, FaceIndexer.MtimeOf(file)));
-            }
-        }
-        var namedOrProposed = await _recognition.NamedOrProposedFaceIdsAsync(roots);
-        var faces = _store.UnnamedPhotos(files, namedOrProposed, Math.Clamp(limit, 1, 24));
-        return Ok(faces.Select(item => new FaceSuggestion
-        {
-            FaceId = item.Face.Id,
-            FilePath = item.FilePath,
-            FileName = Path.GetFileName(item.FilePath),
-            Type = "image",
-            X = item.Face.X,
-            Y = item.Face.Y,
-            W = item.Face.W,
-            H = item.Face.H,
-            Width = item.Width,
-            Height = item.Height
-        }).ToList());
+        return Ok(await _recognition.UnnamedAsync(roots, Math.Clamp(limit, 1, 24)));
     }
 
     /// <summary>Drops faces from the unnamed queue without naming them.</summary>

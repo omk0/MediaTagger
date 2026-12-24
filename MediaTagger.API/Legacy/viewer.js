@@ -25,6 +25,7 @@
   if (byId('master')) splitView();
   if (byId('files')) listPage();
   if (byId('media')) photoPage();
+  if (byId('find')) findTag();
 
   // Opened from the home screen there is no Safari around the page: an ordinary link would
   // leave for it, and every launch starts over instead of where one left off.
@@ -245,7 +246,7 @@
     function count() {
       if (!save) return;
       var n = picked().length;
-      save.innerHTML = 'Зберегти ' + (n ? '(' + n + ')' : 'всі (' + tray.getAttribute('data-count') + ')');
+      save.innerHTML = n ? 'Дії (' + n + ')' : 'Зберегти всі (' + tray.getAttribute('data-count') + ')';
       if (picking) title.innerHTML = n ? 'Вибрано: ' + n : 'Виберіть фото';
     }
     function setPicking(on) {
@@ -292,6 +293,35 @@
     count();
   }
 
+  // Typing narrows the tags down to the ones with that text in them. What is left in the field
+  // when the page is saved becomes a new tag, so a tick empties it: the text had only been a search.
+  function findTag() {
+    var find = byId('find');
+    var options = byId('options');
+    var groups = options.getElementsByTagName('ul');
+    function narrow() {
+      var text = find.value.toLowerCase().replace(/^ +| +$/g, '');
+      for (var i = 0; i < groups.length; i++) {
+        var rows = groups[i].getElementsByTagName('li');
+        var left = 0;
+        for (var j = 0; j < rows.length; j++) {
+          var shown = !text || rows[j].textContent.toLowerCase().indexOf(text) >= 0;
+          rows[j].style.display = shown ? '' : 'none';
+          if (shown) left++;
+        }
+        groups[i].style.display = left ? '' : 'none';
+        var heading = groups[i].previousSibling;
+        if (heading && heading.nodeName === 'H2') heading.style.display = left ? '' : 'none';
+      }
+    }
+    find.oninput = narrow;
+    options.onchange = function () {
+      if (!find.value) return;
+      find.value = '';
+      narrow();
+    };
+  }
+
   function photoPage() {
     var media = byId('media');
     var stage = byId('stage');
@@ -324,6 +354,16 @@
     function takeOver(link) {
       if (link) link.onclick = function () { go(link); return false; };
     }
+
+    // A device that cannot play the original after all gets the converted one.
+    var other = media.getAttribute('data-alt');
+    if (other) media.addEventListener('error', function () {
+      if (!other) return;
+      media.src = other;
+      other = null;
+      media.load();
+      media.play();
+    }, false);
 
     fit();
     media.onload = fit;

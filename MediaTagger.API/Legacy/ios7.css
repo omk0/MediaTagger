@@ -30,11 +30,20 @@ h2 + .group { margin-top: 0; }
 .group .iconed + .iconed:before, .plain .iconed + .iconed:before { left: 52px; }
 .group .action a, .group .action button { padding-left: 15px; color: #007aff; }
 .group a:active, .group li > button:active, .plain a:active, .plain .current a { background: #d9d9d9; }
-.group a > b, .plain a > b { right: 17px; width: 8px; height: 8px; margin-top: -5px; border: solid #c7c7cc; border-width: 2px 2px 0 0; }
+.group a > b, .plain a > b, .group .more { right: 17px; width: 8px; height: 8px; margin-top: -5px; border: solid #c7c7cc; border-width: 2px 2px 0 0; }
 .group button > b { right: 18px; border-color: #007aff; border-width: 0 2px 2px 0; }
 .option { padding-left: 15px; }
 .field { padding: 0 15px; }
-.fact em { color: #8e8e93; }
+.fact em, .tag em, .number, .none { color: #8e8e93; }
+.tick label { padding-left: 15px; }
+.tick b { right: 18px; border-width: 0 2px 2px 0; color: #007aff; }
+.group .danger button { color: #ff3b30; }
+.cover { background-color: #efeff4; }
+.covered .cover { left: 15px; }
+.group .covered a { padding-left: 71px; }
+.group .covered + .covered:before { left: 71px; }
+.group .iconed button { padding-left: 52px; }
+.group button > .folder { left: 15px; }
 .note { margin: -12px 15px 24px; color: #6d6d72; font-size: 13px; }
 h2 + .note { margin-top: 0; }
 .nav + .note, .search + .note, .choices + .note { margin-top: 16px; text-align: center; }
@@ -109,7 +118,10 @@ h2 + .note { margin-top: 0; }
 .dark .group li + li:before, .dark .plain li + li:before { background: #38383a; }
 .dark .group a, .dark .group button, .dark .plain a, .dark .field, .dark .choice { color: #fff; }
 .dark .group a:active, .dark .group li > button:active, .dark .plain a:active, .dark .plain .current a { background: #3a3a3c; }
-.dark .group a > b, .dark .plain a > b { border-color: #5a5a5e; }
+.dark .group a > b, .dark .plain a > b, .dark .group .more { border-color: #5a5a5e; }
+.dark .tick b { color: #0a84ff; }
+.dark .group .danger button { color: #ff453a; }
+.dark .cover { background-color: #2c2c2e; }
 .dark .group .switch { border-color: #48484a; background: #1c1c1e; }
 .dark .group .on.switch { border-color: #4cd964; background: #4cd964; }
 .dark .search { background: #1c1c1e; }
@@ -127,5 +139,8 @@ h2 + .note { margin-top: 0; }
 /* One photo: white with its bars, black without them */
 .view { background: #fff; }
 .dark.view, .view.bare, .dark.view.bare { background: #000; }
+.tool svg { fill: #007aff; }
+.dark .tool svg { fill: #0a84ff; }
+.lit svg, .dark .lit svg { fill: #ff3b30; }
 .arrow i { width: 14px; height: 14px; margin-top: 14px; border: solid #007aff; border-width: 0 0 3px 3px; -webkit-transform: rotate(45deg); transform: rotate(45deg); }
 .next i { -webkit-transform: rotate(-135deg); transform: rotate(-135deg); }

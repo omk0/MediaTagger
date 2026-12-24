@@ -99,6 +99,9 @@ public class ThumbnailService
         }
     }
 
+    /// <summary>Where ffmpeg and ffprobe are; null without them.</summary>
+    public string? FfmpegDirectory => _ffmpegAvailable ? FFmpeg.ExecutablesPath : null;
+
     /// <summary>True for formats no browser can decode — these are useless without a conversion.</summary>
     public bool NeedsConversion(string filePath)
     {

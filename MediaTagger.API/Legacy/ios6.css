@@ -36,9 +36,18 @@ h2 { margin: 18px 19px 6px; color: #4c566c; font-size: 17px; text-shadow: 0 1px 
 .group .checked button { color: #324f85; }
 .group button > b { right: 14px; border-color: #324f85; }
 .group a:active, .group li > button:active, .plain a:active, .plain .current a { color: #fff; background: #015de6; background-image: -webkit-linear-gradient(top, #058cf5, #015de6); background-image: linear-gradient(to bottom, #058cf5, #015de6); }
-.group a > b, .plain a > b { right: 13px; width: 7px; height: 7px; margin-top: -5px; border: solid #808080; border-width: 3px 3px 0 0; }
+.group a > b, .plain a > b, .group .more { right: 13px; width: 7px; height: 7px; margin-top: -5px; border: solid #808080; border-width: 3px 3px 0 0; }
 .group a:active > b, .plain a:active > b, .plain .current b { border-color: #fff; }
-.fact em { color: #516691; font-weight: bold; }
+.fact em, .tag em { color: #516691; font-weight: bold; }
+.group .tag a { font-weight: normal; }
+.number, .none { color: #7f8794; }
+.tick { font-weight: bold; }
+.tick b { color: #324f85; }
+.tick input:checked ~ span { color: #324f85; }
+.group .danger button { color: #c0201a; }
+.cover { background-color: #ddd; }
+.covered .cover { border: 1px solid rgba(0,0,0,.25); margin: -1px; }
+.group a:active em { color: #fff; }
 .note { margin: 6px 19px 14px; color: #4c566c; font-size: 14px; text-align: center; text-shadow: 0 1px 0 #fff; }
 .note a { text-decoration: underline; }
 .error { color: #a00; }
@@ -133,7 +142,11 @@ h2 { margin: 18px 19px 6px; color: #4c566c; font-size: 17px; text-shadow: 0 1px 
 .dark .group a, .dark .group button, .dark .plain a, .dark .field { color: #fff; }
 .dark .group .action a, .dark .group .action button, .dark .group .checked button { color: #8fb4ee; }
 .dark .group button > b { border-color: #8fb4ee; }
-.dark .fact em { color: #9db3da; }
+.dark .fact em, .dark .tag em { color: #9db3da; }
+.dark .number, .dark .none { color: #9a9fa8; }
+.dark .tick b, .dark .tick input:checked ~ span { color: #8fb4ee; }
+.dark .group .danger button { color: #ff8078; }
+.dark .cover { background-color: #333; }
 .dark .error { color: #ff8078; }
 .dark .search { border-color: #000; background: #26282b; background-image: -webkit-linear-gradient(top, #4c4f55, #26282b); background-image: linear-gradient(to bottom, #4c4f55, #26282b); }
 .dark .search input { border-color: #000; background: #d9dbdf; }
@@ -155,6 +168,8 @@ h2 { margin: 18px 19px 6px; color: #4c566c; font-size: 17px; text-shadow: 0 1px 
 .view .back b { border-color: #111; background: #222; background-image: -webkit-linear-gradient(-45deg, #666 0%, #333 50%, #1c1c1c 50%, #222 100%); background-image: linear-gradient(135deg, #666 0%, #333 50%, #1c1c1c 50%, #222 100%); }
 .view .note { color: #aaa; text-shadow: none; }
 .view .note a { color: #8ab4f8; }
+.tool svg { fill: #fff; }
+.lit svg { fill: #ff5a50; }
 .arrow i { width: 0; height: 0; margin-top: 11px; border-style: solid; }
 .prev i { border-width: 11px 18px 11px 0; border-color: transparent #fff transparent transparent; }
 .next i { border-width: 11px 0 11px 18px; border-color: transparent transparent transparent #fff; }

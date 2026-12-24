@@ -2,8 +2,6 @@ using Microsoft.AspNetCore.Mvc;
 using Microsoft.Net.Http.Headers;
 using MediaTagger.API.Models;
 using MediaTagger.API.Services;
-using Microsoft.VisualBasic.FileIO;
-using System.Diagnostics;
 
 namespace MediaTagger.API.Controllers;
 
@@ -17,9 +15,10 @@ public class MediaController : ControllerBase
     private readonly ScanProgress _progress;
     private readonly MediaRename _rename;
     private readonly PictureSizeReader _sizes;
+    private readonly MediaTrash _trash;
 
     public MediaController(FileSystemService fs, TagsService tags, ThumbnailService thumbnails, ScanProgress progress,
-        MediaRename rename, PictureSizeReader sizes)
+        MediaRename rename, PictureSizeReader sizes, MediaTrash trash)
     {
         _fs = fs;
         _tags = tags;
@@ -27,6 +26,7 @@ public class MediaController : ControllerBase
         _progress = progress;
         _rename = rename;
         _sizes = sizes;
+        _trash = trash;
     }
 
     [HttpGet("files")]
@@ -161,12 +161,7 @@ public class MediaController : ControllerBase
         if (!System.IO.File.Exists(filePath)) return NotFound();
         try
         {
-            // The file goes first: if the bin refuses it, nothing about it has changed.
-            SendToTrash(filePath);
-            // Its tags are kept aside for a while, so a restore from the bin brings them back.
-            try { _tags.RemoveFileTags(filePath); }
-            catch (TagsFileUnreadableException) { /* the stale entry is harmless; the file is gone */ }
-            _fs.InvalidateFolder(Path.GetDirectoryName(filePath) ?? "");
+            _trash.Delete(filePath);
             return Ok();
         }
         catch (Exception ex) { return StatusCode(500, ex.Message); }
@@ -178,50 +173,7 @@ public class MediaController : ControllerBase
     /// </summary>
     [HttpPost("delete-check")]
     public ActionResult<int> DeleteCheck([FromBody] List<string> filePaths)
-        => Ok(filePaths.Count(p => !GoesToTrash(p)));
-
-    /// <summary>
-    /// Windows has no recycle bin on network drives and deletes there for good; Linux
-    /// (a NAS) has none that a server process can use.
-    /// </summary>
-    private static bool GoesToTrash(string filePath)
-    {
-        if (OperatingSystem.IsMacOS()) return true;
-        if (!OperatingSystem.IsWindows()) return false;
-        if (filePath.StartsWith(@"\\") || filePath.StartsWith("//")) return false;
-        try
-        {
-            var root = Path.GetPathRoot(filePath);
-            return !string.IsNullOrEmpty(root) && new DriveInfo(root).DriveType != DriveType.Network;
-        }
-        catch (Exception ex) when (ex is ArgumentException or IOException) { return false; }
-    }
-
-    private static void SendToTrash(string filePath)
-    {
-        if (OperatingSystem.IsWindows())
-        {
-            // The same call a PowerShell one-liner would make, without paying for
-            // a PowerShell start-up on every delete.
-            FileSystem.DeleteFile(filePath, UIOption.OnlyErrorDialogs, RecycleOption.SendToRecycleBin);
-        }
-        else if (OperatingSystem.IsMacOS())
-        {
-            var escapedPath = filePath.Replace("\\", "\\\\").Replace("\"", "\\\"");
-            var psi = new ProcessStartInfo
-            {
-                FileName = "osascript",
-                Arguments = "-e \"tell application \\\"Finder\\\" to delete POSIX file \\\"" + escapedPath + "\\\"\"",
-                CreateNoWindow = true,
-                UseShellExecute = false
-            };
-            Process.Start(psi)?.WaitForExit(10000);
-        }
-        else
-        {
-            System.IO.File.Delete(filePath);
-        }
-    }
+        => Ok(filePaths.Count(p => !MediaTrash.Keeps(p)));
 
     [HttpPost("search")]
     public ActionResult<List<MediaFile>> Search([FromBody] SearchRequest request)

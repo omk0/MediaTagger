@@ -405,6 +405,22 @@ public class TagsService
     }
 
     /// <summary>
+    /// Changes some of one file's tags, starting from what is stored now rather than from a copy
+    /// read earlier. The rest is as with <see cref="UpdateFileTags"/>.
+    /// </summary>
+    public TagsWriteResult EditFileTags(string filePath, Action<FileTags> edit)
+    {
+        lock (_writeGate)
+        {
+            var tagsFile = ReadForWrite(Path.GetDirectoryName(filePath) ?? "");
+            var fileName = Path.GetFileName(filePath);
+            var tags = tagsFile.Files.TryGetValue(fileName, out var stored) ? stored : PeekRemoved(tagsFile, fileName) ?? new FileTags();
+            edit(tags);
+            return UpdateFileTags(filePath, tags);
+        }
+    }
+
+    /// <summary>
     /// Adds to a file what only its copies have, before they are deleted: names missing from
     /// its lists, and any field it has nothing in. What it does have is never replaced.
     /// <paramref name="shown"/> is the file as the library lists it, with the date and the
