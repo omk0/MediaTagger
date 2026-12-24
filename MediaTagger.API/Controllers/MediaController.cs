@@ -16,9 +16,10 @@ public class MediaController : ControllerBase
     private readonly MediaRename _rename;
     private readonly PictureSizeReader _sizes;
     private readonly MediaTrash _trash;
+    private readonly MediaUpload _upload;
 
     public MediaController(FileSystemService fs, TagsService tags, ThumbnailService thumbnails, ScanProgress progress,
-        MediaRename rename, PictureSizeReader sizes, MediaTrash trash)
+        MediaRename rename, PictureSizeReader sizes, MediaTrash trash, MediaUpload upload)
     {
         _fs = fs;
         _tags = tags;
@@ -27,6 +28,7 @@ public class MediaController : ControllerBase
         _rename = rename;
         _sizes = sizes;
         _trash = trash;
+        _upload = upload;
     }
 
     [HttpGet("files")]
@@ -153,6 +155,28 @@ public class MediaController : ControllerBase
             Undated = outcome.Undated,
             Settings = outcome.Settings!
         });
+    }
+
+    /// <summary>
+    /// Adds one file to a library folder; the request body is the file itself.
+    /// <paramref name="modified"/> is its time on the device, in milliseconds since 1970.
+    /// </summary>
+    [HttpPost("upload")]
+    public async Task<ActionResult<UploadResult>> Upload([FromQuery] string folderPath, [FromQuery] string fileName,
+        [FromQuery] bool nameByDate = false, [FromQuery] long? modified = null, CancellationToken cancel = default)
+    {
+        // Any page can post a form or plain text here without asking. This type it cannot send
+        // without the browser checking with us first, and CORS then turns it away.
+        if (Request.ContentType != "application/octet-stream") return StatusCode(StatusCodes.Status415UnsupportedMediaType);
+        if (!Directory.Exists(folderPath)) return BadRequest("Folder not found");
+        try
+        {
+            DateTime? time = modified is > 0 and < 253402300800000 ? DateTime.UnixEpoch.AddMilliseconds(modified.Value) : null;
+            var saved = await _upload.SaveAsync(Request.Body, Path.GetFullPath(folderPath), fileName, time, nameByDate, cancel);
+            return saved == null ? BadRequest(new { code = "not_media" }) : Ok(saved);
+        }
+        // The sender stopped or went out of reach; what had arrived is dropped.
+        catch (OperationCanceledException) { return new EmptyResult(); }
     }
 
     [HttpDelete("file")]

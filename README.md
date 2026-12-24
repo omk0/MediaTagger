@@ -272,6 +272,7 @@ npm run build -- --win --dir
 | PUT | `/api/media/tags` | Оновити теги файлу. Позначку `favorite` не змінює |
 | PUT | `/api/media/favorite` | Позначити файли як улюблені (`{ filePaths, favorite: true }`) або зняти позначку (`favorite: false`). Решта тегів не змінюється, правила компаній не запускаються. Потрібна можливість `favorites` |
 | POST | `/api/media/search` | Пошук по тегах; `favorite: true` — лише улюблені (можливість `favorites`) |
+| POST | `/api/media/upload?folderPath=...&fileName=...&nameByDate=true&modified=...` | Додати один файл у папку бібліотеки. Тіло запиту — сам файл, `Content-Type: application/octet-stream` (інший тип — 415). `modified` — час файлу на пристрої, мілісекунди від 1970. Відповідь: `{ path, existed, undated }`. Потрібна можливість `upload` |
 | GET | `/api/media/all-tags?rootPath=...` | Всі унікальні теги |
 | GET | `/api/media/map-files?rootPath=...` | Файли з координатами |
 | GET | `/api/media/thumbnail?filePath=...` | Мініатюра файлу |
@@ -305,7 +306,7 @@ npm run build -- --win --dir
 
 ### Можливості API
 
-`GET /health` відповідає `{"ok":true,"auth":false,"features":["recaps","unnamed-faces","group-rules","group-rules-reapply","face-rejections","face-rescan","favorites","places-nearest","backup","thumbnail-cache","picture-sizes","duplicates"]}`. Поле `features` — список імен, які цей процес API вміє. Вікно бере лише перетин зі своїм списком і не викликає маршрут, якого в списку немає.
+`GET /health` відповідає `{"ok":true,"auth":false,"features":["recaps","unnamed-faces","group-rules","group-rules-reapply","face-rejections","face-rescan","favorites","places-nearest","backup","thumbnail-cache","picture-sizes","duplicates","upload"]}`. Поле `features` — список імен, які цей процес API вміє. Вікно бере лише перетин зі своїм списком і не викликає маршрут, якого в списку немає.
 
 Старіший API відповідає на `/health` без `features`. Тоді вікно вважає, що нових можливостей немає, і замість порожнього екрана чи прихованої помилки 404 пише, що сервер їх не підтримує і його треба оновити. Сервер не чекає підтвердження від вікна: він лише публікує те, що реалізовано.
 
@@ -325,6 +326,7 @@ npm run build -- --win --dir
 | `thumbnail-cache` | Розділ **Кеш мініатюр** у налаштуваннях, `GET` і `DELETE /api/settings/thumbnail-cache` |
 | `picture-sizes` | Прапорець **Оригінальні пропорції** в галереї, `width` і `height` у файлів, `POST /api/media/picture-sizes`. Старіший API розмірів не знає, тож прапорець не показується |
 | `duplicates` | Кнопка **Дублікати** в бічній панелі і маршрути `/api/duplicates` |
+| `upload` | Кнопка **Додати** над галереєю і `POST /api/media/upload` |
 
 ## Запуск одною командою
 
@@ -390,6 +392,14 @@ New-NetFirewallRule -DisplayName "MediaTagger (LAN)" -Direction Inbound -Protoco
 
 Сторінку API бере з `mediaTagger.client/build`; іншу теку задає `MediaTagger__ClientPath`. Без збірки API працює як і раніше, лише без сторінки.
 
+### Фото й відео з телефона на ПК
+
+Відкрийте в галереї потрібну папку, натисніть **Додати** праворуч від її назви й виберіть фото та відео. Файли передаються по одному просто в цю папку; зупинене чи обірване можна продовжити. Сторінку треба тримати відкритою: у згорнутому браузері передавання зупиняється.
+
+- **Додати дату зйомки в назву:** `IMG_0898.HEIC` стане `2025_10_12_16_07_IMG_0898.HEIC`. Дата береться лише з метаданих. Файл, у якого дата вже є в назві (`IMG_20191006_142317`) або якого метадані її не мають, збереже свою назву.
+- Нічого не перезаписується: інший файл із такою назвою отримає номер, `IMG_0898 (2).HEIC`. Той самий файл із тією самою назвою удруге не додається, тож можна вибрати всю плівку ще раз.
+- Телефон сам вирішує, що віддати браузеру: він може перетворити HEIC на JPEG або прибрати координати.
+
 ### Старий iPhone чи iPad (Safari на iOS 6)
 
 Звичайна сторінка в такому браузері не запуститься, тому `npm run lan` відкриває ще один порт — `5002` — з простими сторінками, які збирає сам сервер. Адреса є в консолі, ключ той самий.
@@ -449,7 +459,7 @@ dotnet run
 
 У PowerShell та сама змінна: `$env:MediaTagger__ListenUrl = "http://0.0.0.0:5001"`.
 
-У консолі буде рядок `Access key:`. Той самий ключ лежить у `access-key.txt` у каталозі кешу. З ПК перевірте `https://<ip-nas>:5001/health` — відповідь `{"ok":true,"auth":true,"features":["recaps","unnamed-faces","group-rules","group-rules-reapply","face-rejections","face-rescan","favorites","places-nearest","backup","thumbnail-cache","picture-sizes","duplicates"]}`. Без поля `features` вікно вважає API старішим і не викликає нові маршрути. Браузер попередить про сертифікат; саме вікно програми приймає його саме.
+У консолі буде рядок `Access key:`. Той самий ключ лежить у `access-key.txt` у каталозі кешу. З ПК перевірте `https://<ip-nas>:5001/health` — відповідь `{"ok":true,"auth":true,"features":["recaps","unnamed-faces","group-rules","group-rules-reapply","face-rejections","face-rescan","favorites","places-nearest","backup","thumbnail-cache","picture-sizes","duplicates","upload"]}`. Без поля `features` вікно вважає API старішим і не викликає нові маршрути. Браузер попередить про сертифікат; саме вікно програми приймає його саме.
 
 ### ПК — вікно застосунку
 

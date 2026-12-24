@@ -18,6 +18,7 @@ import AddLocationAltIcon from '@mui/icons-material/AddLocationAlt'
 import AutoAwesomeIcon from '@mui/icons-material/AutoAwesome'
 import FileCopyIcon from '@mui/icons-material/FileCopy'
 import SettingsIcon from '@mui/icons-material/Settings'
+import AddPhotoAlternateIcon from '@mui/icons-material/AddPhotoAlternate'
 import { FolderTreeNode } from './components/FolderTree'
 import { MediaGallery } from './components/MediaGallery'
 import { TagsSidePanel } from './components/TagsSidePanel'
@@ -28,6 +29,7 @@ import { LightboxViewer } from './components/LightboxViewer'
 import { DeleteFilesDialog } from './components/DeleteFilesDialog'
 import { RenameDialog, RenameTarget } from './components/RenameDialog'
 import { MoveDialog, MoveTarget, SortFolderDialog } from './components/MoveDialog'
+import { UploadDialog } from './components/UploadDialog'
 import { FacesPanel } from './components/FacesPanel'
 import { PlacesPanel } from './components/PlacesPanel'
 import { RecapsPanel } from './components/RecapsPanel'
@@ -201,6 +203,8 @@ export default function App() {
   const [moveTarget, setMoveTarget] = useState<MoveTarget | null>(null)
   const [sortFolder, setSortFolder] = useState<{ path: string; name: string } | null>(null)
   const [rulesOpen, setRulesOpen] = useState(false)
+  // The folder photos from this device are being added to.
+  const [uploadFolder, setUploadFolder] = useState<string | null>(null)
   // Below md the sidebar is a drawer, open only while a folder is being picked.
   // App sets up the theme itself, so it reads the breakpoints from it directly.
   const compact = useMediaQuery(darkTheme.breakpoints.down('md'), { noSsr: true })
@@ -226,6 +230,7 @@ export default function App() {
   // would drop it and answer a favorites search with every file.
   const favorites = useFeature(FEATURES.favorites) === true
   const duplicates = useFeature(FEATURES.duplicates) === true
+  const canUpload = useFeature(FEATURES.upload) === true
   // Why the last favorite change did not stick.
   const [favoriteError, setFavoriteError] = useState('')
   // People copied in a tags panel, to paste onto the next photos: beside the gallery or in the viewer.
@@ -527,18 +532,33 @@ export default function App() {
     markTagsChanged()
   }
 
+  const handleUploaded = async (added: string[]) => {
+    const folder = uploadFolder
+    setUploadFolder(null)
+    if (!folder || !added.length) return
+    // Photos bring coordinates of their own, and faces to look for.
+    markTagsChanged()
+    facesApi.scan(libraryRoots).catch(() => {})
+    try {
+      await loadFiles(folder)
+    } catch {
+      return
+    }
+    setReveal({ path: added[0], at: Date.now() })
+  }
+
   // Delete in the gallery asks to delete whatever is selected. The viewer handles its
   // own Delete, and a key pressed while typing belongs to the field.
   useEffect(() => {
     const onKey = (e: KeyboardEvent) => {
-      if (e.key !== 'Delete' || tab !== 0 || lightboxFile || settingsOpen || rulesOpen || deleteRequest) return
+      if (e.key !== 'Delete' || tab !== 0 || lightboxFile || settingsOpen || rulesOpen || deleteRequest || uploadFolder) return
       const target = e.target as HTMLElement | null
       if (target?.closest('input, textarea, [contenteditable="true"]')) return
       if (selection.length) setDeleteRequest(selection)
     }
     window.addEventListener('keydown', onKey)
     return () => window.removeEventListener('keydown', onKey)
-  }, [tab, lightboxFile, settingsOpen, rulesOpen, deleteRequest, selection])
+  }, [tab, lightboxFile, settingsOpen, rulesOpen, deleteRequest, uploadFolder, selection])
 
   // "Показати в галереї" from the map, faces, memories or a search: the photo's own
   // folder opens in the gallery, scrolled to it. On a desktop it is selected too, so its
@@ -948,12 +968,21 @@ export default function App() {
                   rows in view. */}
               <Box sx={{ display: tab === 0 ? 'flex' : 'none', flexDirection: 'column', height: '100%' }}>
                 {currentFolder && (
-                  <Typography variant="caption" color="text.secondary"
-                    sx={{ px: 2, pt: 1, display: 'block', flexShrink: 0 }}>
-                    {isSearching
-                      ? `${searchFavorites ? 'Улюблені · ' : ''}Результати пошуку: ${files.length} файлів`
-                      : currentFolder}
-                  </Typography>
+                  <Box sx={{ px: 2, pt: 1, display: 'flex', alignItems: 'center', gap: 1, flexShrink: 0 }}>
+                    <Typography variant="caption" color="text.secondary" sx={{ flex: 1, minWidth: 0, wordBreak: 'break-word' }}>
+                      {isSearching
+                        ? `${searchFavorites ? 'Улюблені · ' : ''}Результати пошуку: ${files.length} файлів`
+                        : currentFolder}
+                    </Typography>
+                    {canUpload && !isSearching && (
+                      <Tooltip title="Додати фото й відео з цього пристрою в цю папку">
+                        <Button size="small" startIcon={<AddPhotoAlternateIcon />} onClick={() => setUploadFolder(currentFolder)}
+                          sx={{ flexShrink: 0, py: 0, textTransform: 'none' }}>
+                          Додати
+                        </Button>
+                      </Tooltip>
+                    )}
+                  </Box>
                 )}
                 <MediaGallery
                   groups={groups} orderedFiles={orderedFiles} loading={loadingFiles}
@@ -1100,6 +1129,8 @@ export default function App() {
         onMoved={(oldPath, result) => { setMoveTarget(null); void handleRenamed(oldPath, result) }} />
 
       <SortFolderDialog folder={sortFolder} onCancel={() => setSortFolder(null)} onSorted={handleSorted} />
+
+      <UploadDialog folder={uploadFolder} onClose={added => void handleUploaded(added)} />
 
       <SettingsDialog open={settingsOpen} settings={settings} people={allTags.people}
         onChange={saveSettings} onClose={() => setSettingsOpen(false)}

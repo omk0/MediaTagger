@@ -34,10 +34,12 @@ public static class ApiFeatures
     public const string PictureSizes = "picture-sizes";
     /// <summary>Copies of one photo or video: <c>/api/duplicates</c>.</summary>
     public const string Duplicates = "duplicates";
+    /// <summary>Files sent from a phone or another computer into a library folder: <c>POST /api/media/upload</c>.</summary>
+    public const string Upload = "upload";
 
     public static readonly string[] All =
     {
         Recaps, UnnamedFaces, GroupRules, GroupRulesReapply, FaceRejections, FaceRescan, Favorites,
-        PlacesNearest, Backup, ThumbnailCache, PictureSizes, Duplicates
+        PlacesNearest, Backup, ThumbnailCache, PictureSizes, Duplicates, Upload
     };
 }

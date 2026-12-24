@@ -2,6 +2,7 @@ import axios, { AxiosResponse } from 'axios'
 import {
   FeatureId, FEATURE_UNSUPPORTED, TagsWriteResult, asWriteResult, featureForUrl, offeredFeatures, supports
 } from '../features'
+import type { UploadResult } from '../utils/upload'
 
 export { FEATURES, FEATURE_UNSUPPORTED } from '../features'
 export type { FeatureId, TagsWriteResult } from '../features'
@@ -450,6 +451,15 @@ export const mediaApi = {
     api.post<RenameResponse>('/media/rename', { path, newName, merge }),
   move: (path: string, destination: string, merge = false) =>
     api.post<RenameResponse>('/media/move', { path, destination, merge }),
+  // Sends one file from this device into a library folder. Needs the `upload` feature.
+  upload: (folderPath: string, file: File, nameByDate: boolean, signal: AbortSignal, onSent: (bytes: number) => void) =>
+    api.post<UploadResult>('/media/upload', file, {
+      params: { folderPath, fileName: file.name, nameByDate, modified: file.lastModified },
+      // The server takes no other type: this one a stranger's page cannot send unasked.
+      headers: { 'Content-Type': 'application/octet-stream' },
+      signal,
+      onUploadProgress: event => onSent(event.loaded)
+    }),
   sortByDate: (path: string) =>
     api.post<SortByDateResponse>('/media/sort-by-date', { path }),
   // How many of these a delete would remove for good instead of moving to the recycle bin.
