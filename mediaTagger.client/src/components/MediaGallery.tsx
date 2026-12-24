@@ -80,6 +80,8 @@ interface Props {
   reveal?: { path: string; at: number } | null
   /** Shown over the sorting: where these photos are from. */
   header?: React.ReactNode
+  /** The files are those of every library folder, not of one. */
+  library?: boolean
   /** The photos scroll under the bars rather than below them. */
   under?: boolean
 }
@@ -266,7 +268,7 @@ export function MediaGallery({
   groups, orderedFiles, loading, recursive, onRecursiveChange,
   sortField, sortDir, groupBy, onSortField, onSortDir, onGroupBy,
   selectedPaths, onSelectionChange, onDoubleClick, onDelete, onRename, onMove, onToggleFavorite,
-  onShowInFolder, reveal, header, under = false
+  onShowInFolder, reveal, header, library = false, under = false
 }: Props) {
   const { startNativeDrag, isElectron, revealInExplorer, openFile } = useElectron()
   const canDrag = !remoteHides('native-drag', apiIsLocal)
@@ -549,7 +551,8 @@ export function MediaGallery({
     body = (
       <Box sx={{ display: 'flex', alignItems: 'center', justifyContent: 'center', height: 300 }}>
         <Typography color="text.secondary">
-          {recursive
+          {library ? 'Немає медіафайлів'
+            : recursive
             ? 'Немає медіафайлів у цій папці та підпапках'
             : 'Немає медіафайлів у цій папці'}
         </Typography>
@@ -627,7 +630,7 @@ export function MediaGallery({
         )}
         {onShowInFolder && (
           <MenuItem onClick={() => { if (menuAnchor) onShowInFolder(menuAnchor.file) }}>
-            <PhotoLibraryIcon fontSize="small" sx={{ mr: 1 }} /> Показати в галереї
+            <PhotoLibraryIcon fontSize="small" sx={{ mr: 1 }} /> Показати в папці
           </MenuItem>
         )}
         {canReveal && (

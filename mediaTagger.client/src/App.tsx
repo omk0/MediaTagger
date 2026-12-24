@@ -1,25 +1,23 @@
-import React, { useState, useEffect, useCallback, useMemo } from 'react'
+import React, { useState, useEffect, useCallback, useMemo, useRef } from 'react'
 import {
   Box, CssBaseline, ThemeProvider, LinearProgress,
   Typography, Tabs, Tab, Divider, Button, TextField,
-  Menu, MenuItem, Tooltip, IconButton, Chip, Drawer, Snackbar, Portal, useMediaQuery
+  Menu, MenuItem, Tooltip, IconButton, Drawer, Snackbar, Portal, useMediaQuery
 } from '@mui/material'
 import MenuIcon from '@mui/icons-material/Menu'
 import FolderIcon from '@mui/icons-material/Folder'
 import FolderOpenIcon from '@mui/icons-material/FolderOpen'
 import MapIcon from '@mui/icons-material/Map'
 import PhotoLibraryIcon from '@mui/icons-material/PhotoLibrary'
-import BookmarkIcon from '@mui/icons-material/Bookmark'
-import BookmarkBorderIcon from '@mui/icons-material/BookmarkBorder'
 import HistoryIcon from '@mui/icons-material/History'
-import CollectionsIcon from '@mui/icons-material/Collections'
+import PhotoAlbumIcon from '@mui/icons-material/PhotoAlbum'
 import FaceIcon from '@mui/icons-material/Face'
 import AddLocationAltIcon from '@mui/icons-material/AddLocationAlt'
 import AutoAwesomeIcon from '@mui/icons-material/AutoAwesome'
 import FileCopyIcon from '@mui/icons-material/FileCopy'
 import SettingsIcon from '@mui/icons-material/Settings'
 import AddPhotoAlternateIcon from '@mui/icons-material/AddPhotoAlternate'
-import { FolderTreeNode } from './components/FolderTree'
+import { FolderRow, FolderTreeNode } from './components/FolderTree'
 import { MediaGallery } from './components/MediaGallery'
 import { PANEL_WIDTH, TagsSidePanel } from './components/TagsSidePanel'
 import { GlassLens } from './components/GlassLens'
@@ -47,6 +45,9 @@ import { remoteHides } from './remoteUi'
 import { useFeature } from './useFeature'
 import { useNoteViewed, useRefreshedPlaceSource } from './hooks/usePlaceSource'
 import { describeApiError } from './utils/apiErrors'
+import {
+  folderKey, folderName, isInside, isListed, mergeListings, normalizeFolder, outerFolders, uniqueFolders
+} from './utils/library'
 import { GroupChange, regroup } from './utils/tagWrites'
 import { sortFiles, groupFiles, SortField, SortDir, GroupField } from './utils/mediaOrder'
 import { useElectron } from './hooks/useElectron'
@@ -60,7 +61,7 @@ import { TAB_BAR_HEIGHT } from './theme/shared'
 // room for the icons only.
 const VIEWS = [
   { label: 'Галерея', icon: <PhotoLibraryIcon fontSize="small" /> },
-  { label: 'Бібліотека', icon: <CollectionsIcon fontSize="small" /> },
+  { label: 'Бібліотека', icon: <PhotoAlbumIcon fontSize="small" /> },
   { label: 'Мапа', icon: <MapIcon fontSize="small" /> },
   { label: 'Обличчя', icon: <FaceIcon fontSize="small" /> },
   { label: 'Місця', icon: <AddLocationAltIcon fontSize="small" /> },
@@ -76,21 +77,6 @@ const MAX_RECENT = 8
 const NO_FILES: MediaFile[] = []
 // Often enough to look live, rare enough to stay out of the scan's way.
 const SCAN_POLL_MS = 300
-
-/** Drops a trailing separator so the same folder is not stored two ways. */
-function normalizeFolder(path: string): string {
-  return path.replace(/[\\/]+$/, '')
-}
-
-/**
- * Windows treats paths case-insensitively and ignores a trailing separator, so one
- * folder can arrive as several different strings — the picker returns the on-disk
- * casing, while a remembered entry may have another. Compared raw, reopening a
- * folder appended a second copy instead of moving the existing one to the front.
- */
-function folderKey(path: string): string {
-  return normalizeFolder(path).replace(/\//g, '\\').toLowerCase()
-}
 
 /** The path after a file or folder rename, or the path unchanged when it was not inside it. */
 function mapStoredPath(path: string, from: string, to: string): string {
@@ -160,11 +146,12 @@ function SidebarFrame({ docked, open, onClose, children }: {
 }
 
 export default function App() {
-  const { selectFolder } = useElectron()
+  const { selectFolder: pickFolder } = useElectron()
   const [settings, setSettings] = useState<AppSettings>({ defaultFolder: '', recentFolders: [], libraryFolders: [] })
-  const [rootPath, setRootPath] = useState('')
   const [pathDraft, setPathDraft] = useState('')
-  const [folderTree, setFolderTree] = useState<FolderNode | null>(null)
+  // By folderKey. A library folder that is not there has null: its drive may not be plugged in today.
+  const [folderTrees, setFolderTrees] = useState<Record<string, FolderNode | null>>({})
+  // Empty is the whole library: the photos of every folder in it as one gallery.
   const [currentFolder, setCurrentFolder] = useState('')
   const [files, setFiles] = useState<MediaFile[]>([])
   const [selectedPaths, setSelectedPaths] = useState<string[]>([])
@@ -183,6 +170,7 @@ export default function App() {
   // A file the gallery should scroll to and point out once it is listed.
   const [reveal, setReveal] = useState<{ path: string; at: number } | null>(null)
   const [recentAnchor, setRecentAnchor] = useState<null | HTMLElement>(null)
+  const [uploadAnchor, setUploadAnchor] = useState<null | HTMLElement>(null)
   const [settingsOpen, setSettingsOpen] = useState(false)
   const [renameTarget, setRenameTarget] = useState<RenameTarget | null>(null)
   const [moveTarget, setMoveTarget] = useState<MoveTarget | null>(null)
@@ -273,17 +261,13 @@ export default function App() {
     () => (groupBy === 'none' ? sorted : groups.flatMap(g => g.files)),
     [sorted, groups, groupBy]
   )
+  const libraryFolders = useMemo(() => settings.libraryFolders ?? [], [settings.libraryFolders])
+  // The server turns down a request that names a folder it cannot find, so one drive left
+  // unplugged would take the search, the map and the tags of all the others with it.
   const libraryRoots = useMemo(
-    () => (settings.libraryFolders?.length ? settings.libraryFolders : (rootPath ? [rootPath] : [])),
-    [settings.libraryFolders, rootPath]
-  )
-  // A subfolder is one place. Standing on a library root shows every library folder.
-  const mapRoots = useMemo(() => {
-    if (!libraryRoots.length) return []
-    if (!currentFolder || libraryRoots.some(folder => folderKey(folder) === folderKey(currentFolder)))
-      return libraryRoots
-    return [currentFolder]
-  }, [libraryRoots, currentFolder])
+    () => libraryFolders.filter(folder => folderTrees[folderKey(folder)] !== null),
+    [libraryFolders, folderTrees])
+  const mapRoots = useMemo(() => (currentFolder ? [currentFolder] : libraryRoots), [libraryRoots, currentFolder])
 
   useEffect(() => onAccessDenied(() => {
     setKeyError('Ключ не підходить')
@@ -315,28 +299,12 @@ export default function App() {
   useEffect(() => {
     if (access !== 'ready') return
     settingsApi.get().then(async res => {
-      let s = res.data
-      const saved = (s.libraryFolders ?? []).filter(Boolean)
-      const folders = saved.length ? saved : [s.defaultFolder].filter(Boolean)
-      if (!saved.length && folders.length) {
-        s = { ...s, libraryFolders: folders }
-        settingsApi.save(s).catch(() => {})
-      }
-      setSettings(s)
-      // Prefer the pinned folder, then the others. Each is checked first: a library
-      // on an external drive may simply not be plugged in today.
-      const candidates = [s.defaultFolder, ...folders].filter(Boolean)
-      const seen = new Set<string>()
-      for (const candidate of candidates) {
-        const key = folderKey(candidate)
-        if (seen.has(key)) continue
-        seen.add(key)
-        const reachable = await mediaApi.folderExists(candidate)
-          .then(r => r.data)
-          // If the probe itself fails, trying the folder beats opening nothing.
-          .catch(() => true)
-        if (reachable) { openFolder(candidate, s); return }
-      }
+      const saved = res.data
+      const folders = uniqueFolders(saved.libraryFolders?.length ? saved.libraryFolders : [saved.defaultFolder])
+      const next = { ...saved, libraryFolders: folders }
+      if (folders.length && !saved.libraryFolders?.length) await saveSettings(next)
+      else setSettings(next)
+      await openLibrary(folders)
     }).catch(() => {})
   }, [access])
 
@@ -371,24 +339,67 @@ export default function App() {
     return { ...current, recentFolders: recent.slice(0, MAX_RECENT) }
   }, [])
 
-  const loadFolderTree = useCallback(async (path: string) => {
-    const res = await mediaApi.getFolderTree(path)
-    setFolderTree(res.data)
+  /** Answers with the library folders that are there, and reads their trees without waiting for them. */
+  const loadFolderTrees = useCallback(async (folders: string[]) => {
+    const there = await Promise.all(folders.map(folder =>
+      // If the probe itself fails, trying the folder beats giving it up.
+      mediaApi.folderExists(folder).then(r => r.data).catch(() => true)))
+    // A tree read before stays on screen until the new one comes.
+    setFolderTrees(prev => {
+      const next: Record<string, FolderNode | null> = {}
+      folders.forEach((folder, i) => {
+        const key = folderKey(folder)
+        if (!there[i]) next[key] = null
+        else if (prev[key]) next[key] = prev[key]
+      })
+      return next
+    })
+    const roots = folders.filter((_, i) => there[i])
+    for (const folder of roots) {
+      mediaApi.getFolderTree(folder)
+        .then(r => r.data)
+        .catch((): FolderNode => ({ name: folderName(folder), path: folder, children: [] }))
+        .then(tree => setFolderTrees(prev => ({ ...prev, [folderKey(folder)]: tree })))
+    }
+    return roots
   }, [])
 
-  // withSubfolders is passed explicitly so a toggle can load with the new value
-  // without waiting for the state update to land.
-  const loadFiles = useCallback(async (folder: string, withSubfolders = recursive) => {
+  // The whole library takes longer to read than one folder. Whatever was asked for last is
+  // what the gallery shows, even when an earlier answer comes after it.
+  const listing = useRef(0)
+  const list = useCallback(async (read: () => Promise<MediaFile[]>) => {
+    const turn = ++listing.current
     setLoadingFiles(true)
-    setIsSearching(false)
     try {
-      const res = await mediaApi.getFiles(folder, withSubfolders)
-      setFiles(res.data)
-      setSelectedPaths([])
+      const found = await read()
+      if (turn === listing.current) setFiles(found)
+    } catch (e) {
+      // The files of the folder before would pass for this one's.
+      if (turn === listing.current) setFiles([])
+      throw e
     } finally {
-      setLoadingFiles(false)
+      if (turn === listing.current) setLoadingFiles(false)
     }
-  }, [recursive])
+  }, [])
+
+  // withSubfolders and roots are passed explicitly by who has just changed them, to load
+  // with the new value without waiting for the state update to land.
+  const loadFiles = useCallback(async (
+    folder: string,
+    { withSubfolders = recursive, roots = libraryRoots }: { withSubfolders?: boolean; roots?: string[] } = {}
+  ) => {
+    setIsSearching(false)
+    setSelectedPaths([])
+    await list(async () => {
+      if (folder) return (await mediaApi.getFiles(folder, withSubfolders)).data
+      const places = withSubfolders ? outerFolders(roots) : roots
+      const read = await Promise.allSettled(places.map(place => mediaApi.getFiles(place, withSubfolders)))
+      const failed = read.find(r => r.status === 'rejected')
+      // One folder that cannot be read does not hide the rest.
+      if (failed && read.every(r => r.status === 'rejected')) throw failed.reason
+      return mergeListings(read.map(r => (r.status === 'fulfilled' ? r.value.data : [])), roots)
+    })
+  }, [recursive, libraryRoots, list])
 
   const loadAllTags = useCallback(async (roots: string[]) => {
     if (!roots.length) { setAllTags({ people: [], groups: [], albums: [], places: [] }); return }
@@ -396,66 +407,70 @@ export default function App() {
     setAllTags(res.data)
   }, [])
 
-  const openFolder = useCallback(async (path: string, currentSettings?: AppSettings) => {
+  /** Shows the photos of the whole library, after its list of folders changed. */
+  const openLibrary = useCallback(async (folders: string[]) => {
+    setCurrentFolder('')
+    const roots = await loadFolderTrees(folders)
+    loadFiles('', { roots }).catch(() => {})
+    loadAllTags(roots).catch(() => {})
+    if (roots.length) facesApi.scan(roots).catch(() => {})
+  }, [loadFolderTrees, loadFiles, loadAllTags])
+
+  /** Shows one folder of the library, or with an empty path all of it. */
+  const showFolder = useCallback((path: string) => {
+    setCurrentFolder(path)
+    // What is typed there describes the search being left, not the folder.
+    if (isSearching) setSearchBarKey(k => k + 1)
+    loadFiles(path).catch(() => {})
+  }, [isSearching, loadFiles])
+
+  /** A folder that is in the library already is shown; a new one joins the photos of the others. */
+  const openFolder = async (path: string) => {
     const folder = normalizeFolder(path)
     if (!folder) return
-    const base = currentSettings ?? settings
-    // The folder on screen is already a root, even when it was never written into
-    // libraryFolders. Forgetting it here is what made a new path replace the old one,
-    // and then face suggestions were learned from the new folder alone.
-    const libraryFolders: string[] = []
-    const carry = currentSettings ? [] : [rootPath]
-    for (const item of [...(base.libraryFolders ?? []), ...carry, folder]) {
-      const normalized = normalizeFolder(item)
-      if (!normalized || libraryFolders.some(existing => folderKey(existing) === folderKey(normalized))) continue
-      libraryFolders.push(normalized)
-    }
-    const next = { ...base, libraryFolders }
-    // The API only serves folders that are in the library, so this one is saved before
-    // anything is read from it.
-    await saveSettings(addToRecent(folder, next))
-    setRootPath(folder)
-    setCurrentFolder(folder)
-    loadFolderTree(folder)
-    loadFiles(folder)
-    loadAllTags(libraryFolders)
-    facesApi.scan(libraryFolders).catch(() => {})
-  }, [settings, rootPath, addToRecent, saveSettings, loadFolderTree, loadFiles, loadAllTags])
-
-  const addRoot = (path: string) => openFolder(path)
-
-  const removeRoot = (folder: string) => {
-    const source = settings.libraryFolders?.length ? settings.libraryFolders : libraryRoots
-    const libraryFolders = source.filter(item => folderKey(item) !== folderKey(folder))
-    const updated = {
-      ...settings,
-      libraryFolders,
-      defaultFolder: folderKey(settings.defaultFolder) === folderKey(folder) ? (libraryFolders[0] ?? '') : settings.defaultFolder
-    }
-    saveSettings(updated)
-    if (folderKey(rootPath) !== folderKey(folder)) {
-      facesApi.scan(libraryFolders).catch(() => {})
-      loadAllTags(libraryFolders)
+    setTab(0)
+    setSearchBarKey(k => k + 1)
+    const updated = addToRecent(folder, settings)
+    if (libraryRoots.some(root => isInside(folder, root))) {
+      saveSettings(updated)
+      setCurrentFolder(folder)
+      loadFiles(folder).catch(() => {})
       return
     }
-    if (libraryFolders[0]) openFolder(libraryFolders[0], updated)
-    else {
-      setRootPath('')
-      setCurrentFolder('')
-      setFolderTree(null)
-      setFiles([])
-      setAllTags({ people: [], groups: [], albums: [], places: [] })
-    }
+    const folders = uniqueFolders([...libraryFolders, folder])
+    // The API only serves folders that are in the library, so this one is saved before
+    // anything is read from it.
+    await saveSettings({ ...updated, libraryFolders: folders })
+    await openLibrary(folders)
+  }
+
+  const removeRoot = async (folder: string) => {
+    const folders = libraryFolders.filter(item => folderKey(item) !== folderKey(folder))
+    await saveSettings({
+      ...settings,
+      libraryFolders: folders,
+      // The server counts it as part of the library too.
+      defaultFolder: folderKey(settings.defaultFolder) === folderKey(folder) ? '' : settings.defaultFolder
+    })
+    setSearchBarKey(k => k + 1)
+    await openLibrary(folders)
   }
 
   const handleRecursiveChange = (withSubfolders: boolean) => {
     setRecursive(withSubfolders)
-    if (currentFolder) loadFiles(currentFolder, withSubfolders)
+    loadFiles(currentFolder, { withSubfolders }).catch(() => {})
+  }
+
+  const selectFolder = (path: string) => {
+    showFolder(path)
+    setNavOpen(false)
+    // The map shows the folder too; from any other view the list leads to its photos.
+    if (mac && VIEWS[tab]?.label !== 'Мапа') setTab(0)
   }
 
   const handleSelectRoot = async () => {
-    const path = await selectFolder()
-    if (path) addRoot(path)
+    const path = await pickFolder()
+    if (path) openFolder(path)
   }
 
   const handleDeleted = (paths: string[], complete: boolean) => {
@@ -485,16 +500,13 @@ export default function App() {
     const to = result.path
     setSettings(result.settings)
     setRenameTarget(null)
-    const nextRoot = mapStoredPath(rootPath, oldPath, to)
+    const folders = uniqueFolders(result.settings.libraryFolders ?? [])
     const nextFolder = mapStoredPath(currentFolder, oldPath, to)
-    setRootPath(nextRoot)
     setCurrentFolder(nextFolder)
     const openMoved = lightboxFile != null && mapStoredPath(lightboxFile.filePath, oldPath, to) !== lightboxFile.filePath
     const openNow = openMoved && lightboxFile ? mapStoredPath(lightboxFile.filePath, oldPath, to) : ''
     const openDir = openNow.replace(/[\\/][^\\/]+$/, '')
-    const openStillListed = !openMoved || (recursive
-      ? folderKey(openDir) === folderKey(nextFolder) || folderKey(openDir).startsWith(folderKey(nextFolder) + '\\')
-      : folderKey(openDir) === folderKey(nextFolder))
+    const openStillListed = !openMoved || isListed(openNow, nextFolder, folders, recursive)
     const folderToLoad = openStillListed ? nextFolder : openDir
     if (!openStillListed) setCurrentFolder(openDir)
     setLightboxFile(prev => {
@@ -506,24 +518,20 @@ export default function App() {
     const movedFile = renameTarget?.kind === 'file' ? renameTarget.path
       : moveTarget?.kind === 'file' ? moveTarget.path : ''
     const selected = movedFile ? [mapStoredPath(movedFile, oldPath, to)] : []
-    if (nextRoot) loadFolderTree(nextRoot).catch(() => {})
-    await loadFiles(folderToLoad)
+    const roots = await loadFolderTrees(folders)
+    await loadFiles(folderToLoad, { roots }).catch(() => {})
     if (selected.length) setSelectedPaths(selected)
-    const roots = result.settings.libraryFolders?.length
-      ? result.settings.libraryFolders
-      : (nextRoot ? [nextRoot] : [])
     loadAllTags(roots)
     facesApi.scan(roots).catch(() => {})
     markTagsChanged()
   }
 
-  const handleSorted = (result: SortByDateResponse) => {
+  const handleSorted = async (result: SortByDateResponse) => {
     setSettings(result.settings)
     setSortFolder(null)
     setLightboxFile(null)
-    if (rootPath) loadFolderTree(rootPath).catch(() => {})
-    if (currentFolder) void loadFiles(currentFolder)
-    const roots = result.settings.libraryFolders?.length ? result.settings.libraryFolders : libraryRoots
+    const roots = await loadFolderTrees(uniqueFolders(result.settings.libraryFolders ?? []))
+    loadFiles(currentFolder, { roots }).catch(() => {})
     loadAllTags(roots)
     markTagsChanged()
   }
@@ -536,7 +544,7 @@ export default function App() {
     markTagsChanged()
     facesApi.scan(libraryRoots).catch(() => {})
     try {
-      await loadFiles(folder)
+      await loadFiles(currentFolder)
     } catch {
       return
     }
@@ -561,13 +569,6 @@ export default function App() {
   // tags are beside it; on a phone the panel would cover the gallery, so it is only shown.
   const handleShowInApp = useCallback(async (file: MediaFile) => {
     const folder = file.filePath.replace(/[\/\\][^\/\\]+$/, '')
-    // A photo from another library folder brings that folder's tree along.
-    const root = libraryRoots.find(r =>
-      folderKey(folder) === folderKey(r) || folderKey(folder).startsWith(folderKey(r) + '\\'))
-    if (root && folderKey(root) !== folderKey(rootPath)) {
-      setRootPath(root)
-      loadFolderTree(root).catch(() => {})
-    }
     setCurrentFolder(folder)
     setTab(0)
     setLightboxFile(null)
@@ -580,19 +581,17 @@ export default function App() {
     }
     if (!phone) setSelectedPaths([file.filePath])
     setReveal({ path: file.filePath, at: Date.now() })
-  }, [libraryRoots, rootPath, loadFolderTree, loadFiles, phone])
+  }, [loadFiles, phone])
 
   const handleSearch = async (req: SearchRequest | null) => {
-    if (!req) { setIsSearching(false); loadFiles(currentFolder); return }
-    setLoadingFiles(true)
+    if (!req) { loadFiles(currentFolder).catch(() => {}); return }
     setIsSearching(true)
     setSearchFavorites(!!req.favorite)
-    try {
-      const res = await mediaApi.search({ ...req, rootPath: rootPath || currentFolder })
-      setFiles(res.data)
-    } finally {
-      setLoadingFiles(false)
-    }
+    await list(async () => {
+      if (!libraryRoots.length) return []
+      const res = await mediaApi.search({ ...req, rootPath: libraryRoots[0], rootPaths: libraryRoots })
+      return mergeListings([res.data], libraryRoots)
+    }).catch(() => {})
   }
 
   // Newly used tags go straight into the suggestion lists. Asking the server to
@@ -716,7 +715,6 @@ export default function App() {
     markTagsChanged()
   }, [markTagsChanged])
 
-  const isDefault = !!rootPath && folderKey(settings.defaultFolder) === folderKey(rootPath)
   const searchBar = <SearchBar key={searchBarKey} allTags={allTags} roots={libraryRoots} onSearch={handleSearch}
     favorites={favorites} />
 
@@ -741,7 +739,7 @@ export default function App() {
   const viewTitle = tab === DUPLICATES_VIEW ? 'Дублікати'
     : tab !== 0 ? VIEWS[tab].label
       : isSearching ? 'Результати пошуку'
-        : normalizeFolder(currentFolder).split(/[\\/]/).pop() || VIEWS[0].label
+        : currentFolder ? folderName(currentFolder) : VIEWS[0].label
 
   if (access !== 'ready') {
     return (
@@ -808,8 +806,8 @@ export default function App() {
             </Tooltip>
           </Box>
 
-          {/* On a Mac the views are a list here. What one of the folders shows is the gallery, so with
-              a folder open that row is the chosen one, not the gallery's. */}
+          {/* On a Mac the views are a list here. The gallery is the whole library, so with one of the
+              folders open that row is the chosen one, not the gallery's. */}
           {mac && (
             <Box className="mt-views" component="nav">
               <Typography className="mt-heading">Фототека</Typography>
@@ -818,7 +816,12 @@ export default function App() {
                 return (
                   <Button key={view.label} className={chosen ? 'mt-row mt-on' : 'mt-row'} fullWidth size="small" variant="text"
                     startIcon={view.icon} aria-current={tab === i ? 'page' : undefined}
-                    onClick={() => { setTab(i); setNavOpen(false) }} sx={{ justifyContent: 'flex-start' }}>
+                    onClick={() => {
+                      // Back from another view the search is still there; the folder gives way to all of them.
+                      if (i === 0 && (tab === 0 ? currentFolder || isSearching : currentFolder && !isSearching)) showFolder('')
+                      setTab(i)
+                      setNavOpen(false)
+                    }} sx={{ justifyContent: 'flex-start' }}>
                     {view.label}
                   </Button>
                 )
@@ -831,14 +834,14 @@ export default function App() {
             {!remoteHides('select-library-folder', apiIsLocal) && (
               <Button fullWidth variant="outlined" size="small"
                 startIcon={<FolderIcon />} onClick={handleSelectRoot}>
-                {libraryRoots.length ? 'Додати папку' : 'Відкрити папку'}
+                Додати папку
               </Button>
             )}
             <TextField size="small" fullWidth placeholder="Додати шлях" value={pathDraft}
               onChange={e => setPathDraft(e.target.value)}
               onKeyDown={e => {
                 if (e.key !== 'Enter' || !pathDraft.trim()) return
-                addRoot(pathDraft.trim())
+                openFolder(pathDraft.trim())
                 setPathDraft('')
                 setNavOpen(false)
               }} />
@@ -858,9 +861,6 @@ export default function App() {
                       sx={{ fontSize: '0.8rem' }}>
                       <FolderOpenIcon fontSize="small" sx={{ mr: 1, color: 'warning.main', flexShrink: 0 }} />
                       <Typography variant="body2" noWrap title={f}>{f}</Typography>
-                      {settings.defaultFolder === f && (
-                        <BookmarkIcon fontSize="small" sx={{ ml: 1, color: 'primary.main', flexShrink: 0 }} />
-                      )}
                     </MenuItem>
                   ))}
                 </Menu>
@@ -881,70 +881,34 @@ export default function App() {
             </Box>
           )}
 
-          {libraryRoots.length > 0 && (
-            <Box sx={{ px: 1, pb: 0.5, display: 'flex', flexDirection: 'column', gap: 0.25 }}>
-              {libraryRoots.map(folder => (
-                <Box key={folderKey(folder)} sx={{ display: 'flex', alignItems: 'center', gap: 0.5 }}>
-                  <Button className="mt-row" fullWidth size="small" variant="text"
-                    onClick={() => { openFolder(folder); setNavOpen(false) }}
-                    sx={{
-                      justifyContent: 'flex-start', fontSize: '0.75rem', minWidth: 0,
-                      color: folderKey(folder) === folderKey(rootPath) ? 'primary.main' : 'text.secondary',
-                      fontWeight: folderKey(folder) === folderKey(rootPath) ? 700 : 400
-                    }}>
-                    <Typography variant="body2" noWrap title={folder}>{folder.split(/[\\/]/).pop()}</Typography>
-                  </Button>
-                  <IconButton size="small" title="Прибрати з бібліотеки" onClick={() => removeRoot(folder)}
-                    sx={{ color: 'text.disabled' }}>
-                    <Typography variant="caption">×</Typography>
-                  </IconButton>
-                </Box>
-              ))}
-            </Box>
-          )}
-
-          {rootPath && (
-            <Box sx={{ px: 1, pb: 0.5, display: 'flex', alignItems: 'center', gap: 0.5 }}>
-              <Typography variant="caption" color="text.secondary" noWrap sx={{ flex: 1 }} title={rootPath}>
-                {rootPath.split(/[\\/]/).pop()}
-              </Typography>
-              <Tooltip title={isDefault ? 'Прибрати як дефолтну' : 'Встановити як дефолтну'}>
-                <IconButton size="small"
-                  onClick={() => saveSettings({ ...settings, defaultFolder: isDefault ? '' : rootPath })}
-                  sx={{ color: isDefault ? 'primary.main' : 'text.disabled' }}>
-                  {isDefault ? <BookmarkIcon fontSize="small" /> : <BookmarkBorderIcon fontSize="small" />}
-                </IconButton>
-              </Tooltip>
-            </Box>
-          )}
-
-          {!rootPath && settings.defaultFolder && (
-            <Box sx={{ px: 1, pb: 1 }}>
-              <Chip icon={<BookmarkIcon />}
-                label={settings.defaultFolder.split(/[\\/]/).pop()}
-                size="small" color="primary" variant="outlined"
-                onClick={() => { openFolder(settings.defaultFolder); setNavOpen(false) }}
-                title={settings.defaultFolder}
-                sx={{ maxWidth: '100%', fontSize: '0.7rem' }} />
-            </Box>
-          )}
-
           <Box className={mac && (tab !== 0 || isSearching) ? 'mt-dim' : undefined} sx={{ flex: 1, overflowY: 'auto', py: 0.5 }}>
-            {folderTree ? (
-              <FolderTreeNode node={folderTree} selectedPath={currentFolder}
-                onSelect={path => {
-                  setCurrentFolder(path)
-                  loadFiles(path)
-                  setNavOpen(false)
-                  // The map shows the folder too; from any other view the list leads to its photos.
-                  if (mac && VIEWS[tab]?.label !== 'Мапа') setTab(0)
-                }}
-                onRename={node => setRenameTarget({ path: node.path, name: node.name, kind: 'folder' })}
-                onMove={node => setMoveTarget({ path: node.path, name: node.name, kind: 'folder' })}
-                onSort={node => setSortFolder({ path: node.path, name: node.name })} />
-            ) : (
+            {libraryFolders.length > 0 && (
+              // In the list of views the row «Галерея» above is lit for the same photos, so this one is only tinted.
+              <Box className={mac ? 'mt-dim' : undefined}>
+                <FolderRow name="Усі папки" icon={<PhotoLibraryIcon />} selected={!currentFolder && !isSearching}
+                  onSelect={() => selectFolder('')} />
+              </Box>
+            )}
+            {libraryFolders.map(folder => {
+              const node = folderTrees[folderKey(folder)]
+              const remove = () => { void removeRoot(folder) }
+              return node ? (
+                <FolderTreeNode key={folderKey(folder)} node={node} selectedPath={isSearching ? '' : currentFolder}
+                  startExpanded={libraryFolders.length === 1}
+                  onSelect={selectFolder}
+                  onRename={n => setRenameTarget({ path: n.path, name: n.name, kind: 'folder' })}
+                  onMove={n => setMoveTarget({ path: n.path, name: n.name, kind: 'folder' })}
+                  onSort={n => setSortFolder({ path: n.path, name: n.name })}
+                  onRemove={remove} />
+              ) : (
+                // Still being read, or its drive is not there.
+                <FolderRow key={folderKey(folder)} name={folderName(folder)} onRemove={remove} disabled
+                  title={node === null ? `${folder} — недоступна` : folder} />
+              )
+            })}
+            {libraryFolders.length === 0 && (
               <Typography variant="caption" color="text.secondary" sx={{ p: 2, display: 'block' }}>
-                Оберіть кореневу папку з медіафайлами
+                Додайте папку з фото й відео. Папок може бути кілька — вони зливаються в одну галерею.
               </Typography>
             )}
           </Box>
@@ -1007,16 +971,22 @@ export default function App() {
               <Box className="mt-gallery" sx={{ display: tab === 0 ? 'flex' : 'none', flexDirection: 'column', height: '100%' }}>
                 <MediaGallery
                   under={under}
-                  header={currentFolder && (
+                  header={libraryRoots.length > 0 && (
                     <Box sx={{ px: 2, pt: 1, display: 'flex', alignItems: 'center', gap: 1, flexShrink: 0 }}>
                       <Typography variant="caption" color="text.secondary" sx={{ flex: 1, minWidth: 0, wordBreak: 'break-word' }}>
                         {isSearching
                           ? `${searchFavorites ? 'Улюблені · ' : ''}Результати пошуку: ${files.length} файлів`
-                          : currentFolder}
+                          : currentFolder || (libraryRoots.length === 1 ? libraryRoots[0]
+                            : `Усі папки: ${libraryRoots.map(folderName).join(', ')}`)}
                       </Typography>
                       {canUpload && !isSearching && (
-                        <Tooltip title="Додати фото й відео з цього пристрою в цю папку">
-                          <Button size="small" startIcon={<AddPhotoAlternateIcon />} onClick={() => setUploadFolder(currentFolder)}
+                        <Tooltip title={`Додати фото й відео з цього пристрою ${currentFolder ? 'в цю папку' : 'в папку бібліотеки'}`}>
+                          <Button size="small" startIcon={<AddPhotoAlternateIcon />}
+                            onClick={e => {
+                              const folder = currentFolder || (libraryRoots.length === 1 ? libraryRoots[0] : '')
+                              if (folder) setUploadFolder(folder)
+                              else setUploadAnchor(e.currentTarget)
+                            }}
                             sx={{ flexShrink: 0, py: 0, textTransform: 'none' }}>
                             Додати
                           </Button>
@@ -1038,8 +1008,9 @@ export default function App() {
                   onRename={file => setRenameTarget({ path: file.filePath, name: file.fileName, kind: 'file' })}
                   onMove={file => setMoveTarget({ path: file.filePath, name: file.fileName, kind: 'file' })}
                   onToggleFavorite={favorites ? toggleFavorite : undefined}
-                  // Search results come from many folders; each can be shown in its own.
-                  onShowInFolder={isSearching ? handleShowInApp : undefined}
+                  // These come from many folders; each can be shown in its own.
+                  onShowInFolder={isSearching || !currentFolder ? handleShowInApp : undefined}
+                  library={!currentFolder}
                   reveal={reveal}
                 />
               </Box>
@@ -1194,6 +1165,17 @@ export default function App() {
         onMoved={(oldPath, result) => { setMoveTarget(null); void handleRenamed(oldPath, result) }} />
 
       <SortFolderDialog folder={sortFolder} onCancel={() => setSortFolder(null)} onSorted={handleSorted} />
+
+      {/* The gallery of all the folders does not say which one the photos are for. */}
+      <Menu anchorEl={uploadAnchor} open={!!uploadAnchor} onClose={() => setUploadAnchor(null)}
+        PaperProps={{ sx: { maxWidth: 360 } }}>
+        {libraryRoots.map(folder => (
+          <MenuItem key={folder} title={folder} onClick={() => { setUploadAnchor(null); setUploadFolder(folder) }}>
+            <FolderIcon fontSize="small" sx={{ mr: 1, color: 'warning.main', flexShrink: 0 }} />
+            <Typography variant="body2" noWrap>{folderName(folder)}</Typography>
+          </MenuItem>
+        ))}
+      </Menu>
 
       <UploadDialog folder={uploadFolder} onClose={added => void handleUploaded(added)} />
 
