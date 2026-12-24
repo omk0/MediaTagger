@@ -61,6 +61,15 @@ export function sortFiles(files: MediaFile[], field: SortField, dir: SortDir): M
   return undated.length ? ordered.concat(undated) : ordered
 }
 
+/**
+ * What dragging one tile takes along: the whole selection when the tile is part of it,
+ * in the order on screen, and otherwise just that file, as in a file manager.
+ */
+export function pathsToDrag(grabbed: string, selected: ReadonlySet<string>, ordered: MediaFile[]): string[] {
+  if (!selected.has(grabbed)) return [grabbed]
+  return ordered.filter(f => selected.has(f.filePath)).map(f => f.filePath)
+}
+
 function dateGroupLabel(file: MediaFile): string {
   const ms = captureDateMs(file)
   if (!ms) return NO_DATE_LABEL

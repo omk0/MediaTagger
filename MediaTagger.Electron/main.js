@@ -265,7 +265,7 @@ async function createWindow() {
   }
 }
 
-// Native drag & drop — filePath must be an absolute local path.
+// Native drag & drop — filePaths must be absolute local paths.
 // previewDataUrl is an optional data: URL captured from the thumbnail the gallery
 // already painted. Chromium cannot decode HEIC or video, so for those files it is
 // the only preview available.
@@ -308,16 +308,19 @@ function buildDragIcon(previewDataUrl, filePath) {
   return null
 }
 
-ipcMain.on('start-native-drag', (event, { filePath, previewDataUrl } = {}) => {
-  if (!fromOurWindow(event) || !isMediaFile(filePath) || !fs.existsSync(filePath)) return
+ipcMain.on('start-native-drag', (event, { filePaths, previewDataUrl } = {}) => {
+  if (!fromOurWindow(event) || !Array.isArray(filePaths)) return
+  // A file gone from disk since it was listed must not keep the others from dragging.
+  const files = filePaths.filter(filePath => isMediaFile(filePath) && fs.existsSync(filePath))
+  if (files.length === 0) return
 
-  const icon = buildDragIcon(previewDataUrl, filePath)
+  const icon = buildDragIcon(previewDataUrl, files[0])
   if (!icon) return
 
   try {
-    event.sender.startDrag({ file: filePath, icon })
+    event.sender.startDrag({ file: files[0], files, icon })
   } catch (err) {
-    console.error(`[drag] could not start drag for ${filePath}: ${err.message}`)
+    console.error(`[drag] could not start drag for ${files.length} file(s), first ${files[0]}: ${err.message}`)
   }
 })
 

@@ -22,7 +22,7 @@ import FavoriteBorderIcon from '@mui/icons-material/FavoriteBorder'
 import PhotoLibraryIcon from '@mui/icons-material/PhotoLibrary'
 import { FEATURES, MediaFile, apiIsLocal, mediaApi, THUMB_SIZE } from '../api/client'
 import { remoteHides } from '../remoteUi'
-import { FileGroup, GroupField, SortDir, SortField } from '../utils/mediaOrder'
+import { FileGroup, GroupField, SortDir, SortField, pathsToDrag } from '../utils/mediaOrder'
 import {
   GRID_GAP, GRID_PADDING, GalleryAnchor, GalleryRow, anchorAt, layoutGallery, rowOf, scrollTopFor, tileMinWidth
 } from '../utils/galleryLayout'
@@ -45,6 +45,7 @@ const NARROW_TILE = 130
 const ORIGINAL_RATIO_KEY = 'mediatagger.galleryOriginalRatio'
 // Matches the size the main process shrinks drag icons to.
 const DRAG_ICON_SIZE = 64
+const NOTHING_DRAGGED: ReadonlySet<string> = new Set()
 // How long a tile the gallery was asked to show stays outlined.
 const REVEAL_MS = 1800
 
@@ -265,7 +266,7 @@ export function MediaGallery({
   const canOpenFile = !remoteHides('open-local-file', apiIsLocal)
   const canReveal = !remoteHides('reveal-in-explorer', apiIsLocal)
   const phone = usePhoneLayout()
-  const [draggingPath, setDraggingPath] = useState<string | null>(null)
+  const [draggingPaths, setDraggingPaths] = useState<ReadonlySet<string>>(NOTHING_DRAGGED)
   const [menuAnchor, setMenuAnchor] = useState<{ el: HTMLElement; file: MediaFile } | null>(null)
   // Held in state, not a ref: the scroller only exists once there are files to show,
   // and both the virtualizer and the width observer need to hear about it arriving.
@@ -445,14 +446,15 @@ export function MediaGallery({
   }, [])
 
   const handleDragStart = useCallback((e: React.DragEvent, file: MediaFile) => {
-    const { isElectron, startNativeDrag } = latest.current
+    const { isElectron, startNativeDrag, selectedSet, orderedFiles } = latest.current
+    const paths = pathsToDrag(file.filePath, selectedSet, orderedFiles)
     if (isElectron) {
       e.preventDefault()
-      setDraggingPath(file.filePath)
-      startNativeDrag?.(file.filePath, captureDragPreview(e.currentTarget))
-      setTimeout(() => setDraggingPath(null), 500)
+      setDraggingPaths(new Set(paths))
+      startNativeDrag?.(paths, captureDragPreview(e.currentTarget))
+      setTimeout(() => setDraggingPaths(NOTHING_DRAGGED), 500)
     } else {
-      e.dataTransfer.setData('text/plain', file.filePath)
+      e.dataTransfer.setData('text/plain', paths.join('\n'))
     }
   }, [])
 
@@ -557,7 +559,7 @@ export function MediaGallery({
                         key={file.filePath}
                         file={file}
                         selected={selectedSet.has(file.filePath)}
-                        dragging={draggingPath === file.filePath}
+                        dragging={draggingPaths.has(file.filePath)}
                         onClick={handleTileClick}
                         onDoubleClick={onDoubleClick}
                         onDragStart={handleDragStart}
