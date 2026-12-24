@@ -47,6 +47,8 @@ public class ExifCache : IDisposable
         // of the cache after a crash only costs a re-read of those files.
         Execute("PRAGMA journal_mode=WAL");
         Execute("PRAGMA synchronous=NORMAL");
+        // Overwrite what is deleted, or the names of files made secret stay readable in here.
+        Execute("PRAGMA secure_delete=ON");
         Execute("""
             CREATE TABLE IF NOT EXISTS exif (
                 volume     TEXT    NOT NULL,
@@ -218,6 +220,8 @@ public class ExifCache : IDisposable
                 delete.ExecuteNonQuery();
             }
             tx.Commit();
+            // The journal still has the rows as they were; this empties it.
+            Execute("PRAGMA wal_checkpoint(TRUNCATE)");
             foreach (var key in gone) _entries.TryRemove(key, out _);
         }
     }

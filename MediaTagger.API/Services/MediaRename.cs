@@ -6,6 +6,7 @@ public sealed class RenameOutcome
 {
     public string? Path { get; init; }
     public bool Merged { get; init; }
+    public bool Sealed { get; init; }
     public AppSettings? Settings { get; init; }
     /// <summary>
     /// merge, exists, invalid, or missing. Null when the rename happened. With not_sealed it did
@@ -128,7 +129,7 @@ public class MediaRename
         _secrets.SealStraysAsync(destination).GetAwaiter().GetResult();
         return File.Exists(dest) || Directory.Exists(dest)
             ? new RenameOutcome { Code = "not_sealed", Name = Path.GetFileName(source) }
-            : outcome;
+            : new RenameOutcome { Path = dest, Sealed = true, Settings = outcome.Settings };
     }
 
     /// <summary>

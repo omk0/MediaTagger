@@ -248,6 +248,8 @@ export interface ScanProgress {
 export interface RenameResponse {
   path: string
   merged: boolean
+  /** It went into a secret folder and is encrypted, so there is nothing at the path any more. */
+  sealed?: boolean
   settings: AppSettings
 }
 export interface SortByDateResponse {

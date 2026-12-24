@@ -293,6 +293,20 @@ public sealed class SecretFolderTests : IDisposable
         return plain.ToArray();
     }
 
+    /// <summary>Databases with this path anywhere in their files, deleted rows and the journal included.</summary>
+    private List<string> DatabasesNaming(string path)
+    {
+        var bytes = Encoding.UTF8.GetBytes(path.Replace('\\', Path.DirectorySeparatorChar));
+        return Directory.GetFiles(_world.CacheRoot, "*.db*").Where(file => !file.EndsWith("-shm")).Where(file =>
+        {
+            // The database has it open.
+            using var stream = new FileStream(file, FileMode.Open, FileAccess.Read, FileShare.ReadWrite | FileShare.Delete);
+            using var copy = new MemoryStream();
+            stream.CopyTo(copy);
+            return copy.ToArray().AsSpan().IndexOf(bytes) >= 0;
+        }).Select(file => Path.GetFileName(file).Split('.')[0]).Distinct().ToList();
+    }
+
     [Fact]
     public async Task Everything_in_the_folder_is_encrypted_and_nothing_readable_is_left_anywhere()
     {
@@ -315,8 +329,10 @@ public sealed class SecretFolderTests : IDisposable
         _duplicates.Save(a, info.Length, info.LastWriteTimeUtc.Ticks, new DuplicateFacts { Content = new byte[] { 1 } });
         foreach (var size in new[] { 100, 160, 480, 1280, 1600, 2560 }) Assert.NotNull(await _thumbnails.GetThumbnailPath(a, size));
         Assert.Equal(2, _world.Files.GetMediaFiles(folder, recursive: true).Count);
+        Assert.Equal(3, DatabasesNaming(@"trip\a.jpg").Count);
 
         var result = await _secrets.MakeSecretAsync(folder);
+        Assert.Empty(DatabasesNaming(@"trip\a.jpg"));
 
         Assert.Null(result.Code);
         Assert.Empty(result.Failed);
@@ -417,7 +433,9 @@ public sealed class SecretFolderTests : IDisposable
         var photo = Photo(inbox, "a.jpg");
         _world.Tags.UpdateFileTags(photo, new FileTags { People = { "Анна" } });
 
-        Assert.Null(_rename.MoveInto(photo, folder, merge: false).Code);
+        var outcome = _rename.MoveInto(photo, folder, merge: false);
+        Assert.Null(outcome.Code);
+        Assert.True(outcome.Sealed);
 
         Assert.False(File.Exists(photo));
         Assert.False(File.Exists(Path.Combine(folder, "a.jpg")));

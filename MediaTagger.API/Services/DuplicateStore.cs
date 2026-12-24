@@ -43,6 +43,8 @@ public class DuplicateStore : IDisposable
         // As in the metadata cache: losing the last few rows in a crash only costs reading those files again.
         Execute("PRAGMA journal_mode=WAL");
         Execute("PRAGMA synchronous=NORMAL");
+        // Overwrite what is deleted, or the names of files made secret stay readable in here.
+        Execute("PRAGMA secure_delete=ON");
         Execute("""
             CREATE TABLE IF NOT EXISTS files (
                 volume   TEXT    NOT NULL,
@@ -176,7 +178,8 @@ public class DuplicateStore : IDisposable
                 """;
             command.Parameters.AddWithValue("$v", root.Volume);
             command.Parameters.AddWithValue("$p", root.Path);
-            command.ExecuteNonQuery();
+            // The journal still has the rows as they were; this empties it.
+            if (command.ExecuteNonQuery() > 0) Execute("PRAGMA wal_checkpoint(TRUNCATE)");
         }
     }
 

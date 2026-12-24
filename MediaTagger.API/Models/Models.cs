@@ -447,6 +447,8 @@ public class RenameResponse
 {
     public string Path { get; set; } = "";
     public bool Merged { get; set; }
+    /// <summary>Moved into a secret folder and encrypted there: nothing is at <see cref="Path"/> any more.</summary>
+    public bool Sealed { get; set; }
     public AppSettings Settings { get; set; } = new();
 }
 
