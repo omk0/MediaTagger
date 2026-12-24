@@ -111,6 +111,8 @@ export function ios26Theme(dark: boolean): ThemeOptions {
     },
     // What scrolls under the glass can be scrolled clear of it.
     '.mt-scroll.mt-scroll': { paddingBottom: 90 },
+    // On a phone the search of the gallery is a second row there.
+    '@media (max-width: 599.95px)': { '.mt-gallery .mt-scroll.mt-scroll': { paddingBottom: 156 } },
     '.leaflet-bottom.leaflet-bottom': { bottom: 78 },
     '.MuiDialog-root .leaflet-bottom.leaflet-bottom': { bottom: 0 },
 

@@ -146,8 +146,9 @@ public class MediaController : ControllerBase
         if (outcome.Code == "exists") return Conflict(new { code = "exists", name = outcome.Name });
         if (outcome.Code == "missing") return NotFound();
         if (outcome.Code == "cross_volume") return Conflict(new { code = "cross_volume" });
+        if (outcome.Code == "not_sealed") return Conflict(new { code = "not_sealed", name = outcome.Name });
         if (outcome.Code != null) return BadRequest("Invalid move");
-        return Ok(new RenameResponse { Path = outcome.Path!, Merged = outcome.Merged, Settings = outcome.Settings! });
+        return Ok(new RenameResponse { Path = outcome.Path!, Merged = outcome.Merged, Sealed = outcome.Sealed, Settings = outcome.Settings! });
     }
 
     /// <summary>Sorts the photos and videos under a folder into year/month, or 0000 when no date can be found.</summary>
@@ -178,6 +179,8 @@ public class MediaController : ControllerBase
         // without the browser checking with us first, and CORS then turns it away.
         if (Request.ContentType != "application/octet-stream") return StatusCode(StatusCodes.Status415UnsupportedMediaType);
         if (!Directory.Exists(folderPath)) return BadRequest("Folder not found");
+        // It would lie there readable until somebody unlocks the folder.
+        if (SecretFolders.IsSecret(folderPath)) return Conflict(new { code = "secret" });
         try
         {
             DateTime? time = modified is > 0 and < 253402300800000 ? DateTime.UnixEpoch.AddMilliseconds(modified.Value) : null;

@@ -172,6 +172,9 @@ public class ThumbnailService
                     return null;
                 }
 
+                // Deleted or encrypted meanwhile; a preview of it must not outlive it.
+                if (!File.Exists(filePath)) return null;
+
                 // Publish atomically so a parallel request never reads a half-written JPEG.
                 File.Move(tempPath, cachePath, overwrite: true);
                 return cachePath;
@@ -353,6 +356,22 @@ public class ThumbnailService
             System.Security.Cryptography.MD5.HashData(System.Text.Encoding.UTF8.GetBytes(identity)));
         return Path.Combine(_cacheDir, "f" + cacheKey + ".jpg");
     }
+
+    /// <summary>
+    /// Every size anything asks for: full, the client's 160, 480 and 2560, the faces' 1280, and
+    /// the old-browser pages' 100, 240 and 1600. One missing here outlives a file made secret.
+    /// </summary>
+    private static readonly int[] KnownSizes = { 0, 100, 160, 240, BaseSize, FaceSourceSize, 1600, 2560 };
+
+    /// <summary>
+    /// The previews there are of a file, including of the given moments of a video. Has to be
+    /// asked while the file is still there: they are named from its size and time.
+    /// </summary>
+    public List<string> CachedCopies(string filePath, IEnumerable<double>? moments) =>
+        (moments ?? Array.Empty<double>()).Select(m => (double?)m).Prepend(null)
+            .SelectMany(at => KnownSizes.SelectMany(size => new[]
+                { GetCachePath(filePath, size, at), GetLegacyCachePath(filePath, size, at) }))
+            .Where(File.Exists).Distinct().ToList();
 
     /// <summary>The name previews had when they were named from the path.</summary>
     internal string GetLegacyCachePath(string filePath, int maxSize, double? at = null)

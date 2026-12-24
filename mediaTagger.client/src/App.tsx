@@ -26,6 +26,7 @@ import FileCopyOutlinedIcon from '@mui/icons-material/FileCopyOutlined'
 import SettingsIcon from '@mui/icons-material/Settings'
 import SettingsOutlinedIcon from '@mui/icons-material/SettingsOutlined'
 import AddPhotoAlternateIcon from '@mui/icons-material/AddPhotoAlternate'
+import LockIcon from '@mui/icons-material/Lock'
 import { FolderRow, FolderTreeNode } from './components/FolderTree'
 import { MediaGallery } from './components/MediaGallery'
 import { PANEL_WIDTH, TagsSidePanel } from './components/TagsSidePanel'
@@ -42,6 +43,9 @@ import { FacesPanel } from './components/FacesPanel'
 import { PlacesPanel } from './components/PlacesPanel'
 import { RecapsPanel } from './components/RecapsPanel'
 import { DuplicatesPanel } from './components/DuplicatesPanel'
+import { MakeSecretDialog } from './components/MakeSecretDialog'
+import { SecretAlbum } from './components/SecretAlbum'
+import { SecretUnlockDialog } from './components/SecretVaultDialog'
 import { SettingsDialog } from './components/SettingsDialog'
 import { ServerConnect } from './components/ServerConnect'
 import { GroupRulesDialog } from './components/GroupRulesDialog'
@@ -52,7 +56,7 @@ import {
 } from './api/client'
 import { remoteHides } from './remoteUi'
 import { useFeature } from './useFeature'
-import { useNoteViewed, useRefreshedPlaceSource } from './hooks/usePlaceSource'
+import { forgetPlaceSource, useNoteViewed, useRefreshedPlaceSource } from './hooks/usePlaceSource'
 import { describeApiError } from './utils/apiErrors'
 import {
   folderKey, folderName, isInside, isListed, mergeListings, normalizeFolder, outerFolders, uniqueFolders
@@ -86,6 +90,18 @@ const MAX_RECENT = 8
 const NO_FILES: MediaFile[] = []
 // Often enough to look live, rare enough to stay out of the scan's way.
 const SCAN_POLL_MS = 300
+
+/** The folder as the trees of the library have it. */
+function findFolder(nodes: (FolderNode | null | undefined)[], path: string): FolderNode | undefined {
+  for (const node of nodes) {
+    // Only the branch that leads there; a library has thousands of folders.
+    if (!node || !isInside(path, node.path)) continue
+    if (folderKey(node.path) === folderKey(path)) return node
+    const found = findFolder(node.children, path)
+    if (found) return found
+  }
+  return undefined
+}
 
 /** The path after a file or folder rename, or the path unchanged when it was not inside it. */
 function mapStoredPath(path: string, from: string, to: string): string {
@@ -226,6 +242,11 @@ export default function App() {
   const duplicates = useFeature(FEATURES.duplicates) === true
   const canUpload = useFeature(FEATURES.upload) === true
   const canUngroup = useFeature(FEATURES.removeGroups) === true
+  const secretFolders = useFeature(FEATURES.secretFolders) === true
+  const [makeSecret, setMakeSecret] = useState<FolderNode | null>(null)
+  const [unlocking, setUnlocking] = useState<FolderNode | null>(null)
+  // The one unlocked folder. Its key is nowhere else, so clearing this locks it.
+  const [unlocked, setUnlocked] = useState<{ path: string; key: CryptoKey } | null>(null)
   // Why the last favorite change did not stick.
   const [favoriteError, setFavoriteError] = useState('')
   // People copied in a tags panel, to paste onto the next photos: beside the gallery or in the viewer.
@@ -283,6 +304,22 @@ export default function App() {
     () => libraryFolders.filter(folder => folderTrees[folderKey(folder)] !== null),
     [libraryFolders, folderTrees])
   const mapRoots = useMemo(() => (currentFolder ? [currentFolder] : libraryRoots), [libraryRoots, currentFolder])
+
+  const secretFolder = useMemo(() => {
+    const node = currentFolder ? findFolder(Object.values(folderTrees), currentFolder) : undefined
+    return node?.secret ? node : null
+  }, [folderTrees, currentFolder])
+  // Leaving the folder in any way locks it, and so does hiding the window.
+  const secretOnScreen = tab === 0 && !isSearching ? secretFolder?.path : undefined
+  const secretKey = unlocked && unlocked.path === secretOnScreen ? unlocked.key : null
+  useEffect(() => {
+    setUnlocked(prev => (prev && prev.path === secretOnScreen ? prev : null))
+  }, [secretOnScreen])
+  useEffect(() => {
+    const onHide = () => { if (document.hidden) setUnlocked(null) }
+    document.addEventListener('visibilitychange', onHide)
+    return () => document.removeEventListener('visibilitychange', onHide)
+  }, [])
 
   useEffect(() => onAccessDenied(() => {
     setKeyError('Ключ не підходить')
@@ -566,6 +603,28 @@ export default function App() {
     setReveal({ path: added[0], at: Date.now() })
   }
 
+  /** What was at this path is encrypted now, in secretPath, so nothing may go on showing or remembering it. */
+  const handleHidden = (path: string, secretPath: string) => {
+    const hidden = (item: string) => isInside(item, path)
+    void window.electronAPI?.clearHttpCache?.()
+    forgetPlaceSource(hidden)
+    setLightboxFile(null)
+    setSelectedPaths([])
+    setFiles(prev => prev.filter(f => !hidden(f.filePath)))
+    if (currentFolder && hidden(currentFolder)) { setCurrentFolder(secretPath); setFiles([]) }
+    void loadFolderTrees(libraryFolders)
+    loadAllTags(libraryRoots).catch(() => {})
+    markTagsChanged()
+  }
+
+  const handleSelectFolder = (node: FolderNode) => {
+    // The server lists nothing of a secret folder, so reading it only empties the gallery.
+    selectFolder(node.path)
+    if (!node.secret) return
+    setTab(0)
+    if (!secretKey || node.path !== secretFolder?.path) setUnlocking(node)
+  }
+
   // Delete in the gallery asks to delete whatever is selected. The viewer handles its
   // own Delete, and a key pressed while typing belongs to the field.
   useEffect(() => {
@@ -748,11 +807,36 @@ export default function App() {
     </Tabs>
   )
   // The gallery keeps the panel open with nothing selected; the other tabs only for a selection.
-  const panelOpen = selection.length > 0 || (!compact && tab === 0)
+  const panelOpen = selection.length > 0 || (!compact && tab === 0 && !secretOnScreen)
   // With the margins it has in the look where it is a pane of its own.
   const panelRoom = PANEL_WIDTH + (floating ? 16 : 0)
   // On macOS 26 the photos go on under the toolbar. While a folder is read, its progress is there instead.
-  const under = mac && look.look === 'ios26' && tab === 0 && !scan
+  const under = mac && look.look === 'ios26' && tab === 0 && !scan && !secretOnScreen
+  // An encrypted folder takes no uploads: they would lie in it readable.
+  const uploadRoots = libraryRoots.filter(folder => !folderTrees[folderKey(folder)]?.secret)
+  const galleryHeader = libraryRoots.length > 0 && (
+    <Box className="mt-bar" sx={{ px: 2, pt: 1, display: 'flex', alignItems: 'center', gap: 1, flexShrink: 0 }}>
+      <Typography variant="caption" color="text.secondary" sx={{ flex: 1, minWidth: 0, wordBreak: 'break-word' }}>
+        {isSearching
+          ? `${searchFavorites ? 'Улюблені · ' : ''}Результати пошуку: ${files.length} файлів`
+          : currentFolder || (libraryRoots.length === 1 ? libraryRoots[0]
+            : `Усі папки: ${libraryRoots.map(folderName).join(', ')}`)}
+      </Typography>
+      {canUpload && !isSearching && !secretFolder && (currentFolder || uploadRoots.length > 0) && (
+        <Tooltip title={`Додати фото й відео з цього пристрою ${currentFolder ? 'в цю папку' : 'в папку бібліотеки'}`}>
+          <Button size="small" startIcon={<AddPhotoAlternateIcon />}
+            onClick={e => {
+              const folder = currentFolder || (uploadRoots.length === 1 ? uploadRoots[0] : '')
+              if (folder) setUploadFolder(folder)
+              else setUploadAnchor(e.currentTarget)
+            }}
+            sx={{ flexShrink: 0, py: 0, textTransform: 'none' }}>
+            Додати
+          </Button>
+        </Tooltip>
+      )}
+    </Box>
+  )
   const viewTitle = tab === DUPLICATES_VIEW ? 'Дублікати'
     : tab !== 0 ? VIEWS[tab].label
       : isSearching ? 'Результати пошуку'
@@ -922,7 +1006,8 @@ export default function App() {
               return node ? (
                 <FolderTreeNode key={folderKey(folder)} node={node} selectedPath={isSearching ? '' : currentFolder}
                   startExpanded={libraryFolders.length === 1}
-                  onSelect={selectFolder}
+                  onSelect={handleSelectFolder}
+                  onMakeSecret={secretFolders ? setMakeSecret : undefined}
                   onRename={n => setRenameTarget({ path: n.path, name: n.name, kind: 'folder' })}
                   onMove={n => setMoveTarget({ path: n.path, name: n.name, kind: 'folder' })}
                   onSort={n => setSortFolder({ path: n.path, name: n.name })}
@@ -1006,31 +1091,22 @@ export default function App() {
                   and scrolls inside itself, which is what lets it draw only the
                   rows in view. */}
               <Box className="mt-gallery" sx={{ display: tab === 0 ? 'flex' : 'none', flexDirection: 'column', height: '100%' }}>
-                <MediaGallery
+                {secretFolder && !isSearching ? (
+                  <>
+                    {galleryHeader}
+                    {secretKey ? (
+                      <SecretAlbum folderPath={secretFolder.path} vaultKey={secretKey} onLock={() => setUnlocked(null)} />
+                    ) : (
+                      <Box sx={{ flex: 1, display: 'flex', flexDirection: 'column', alignItems: 'center', justifyContent: 'center', gap: 1.5 }}>
+                        <LockIcon sx={{ fontSize: 48, color: 'text.disabled' }} />
+                        <Typography color="text.secondary">Папка замкнена</Typography>
+                        <Button variant="contained" onClick={() => setUnlocking(secretFolder)}>Відкрити</Button>
+                      </Box>
+                    )}
+                  </>
+                ) : <MediaGallery
                   under={under}
-                  header={libraryRoots.length > 0 && (
-                    <Box className="mt-bar" sx={{ px: 2, pt: 1, display: 'flex', alignItems: 'center', gap: 1, flexShrink: 0 }}>
-                      <Typography variant="caption" color="text.secondary" sx={{ flex: 1, minWidth: 0, wordBreak: 'break-word' }}>
-                        {isSearching
-                          ? `${searchFavorites ? 'Улюблені · ' : ''}Результати пошуку: ${files.length} файлів`
-                          : currentFolder || (libraryRoots.length === 1 ? libraryRoots[0]
-                            : `Усі папки: ${libraryRoots.map(folderName).join(', ')}`)}
-                      </Typography>
-                      {canUpload && !isSearching && (
-                        <Tooltip title={`Додати фото й відео з цього пристрою ${currentFolder ? 'в цю папку' : 'в папку бібліотеки'}`}>
-                          <Button size="small" startIcon={<AddPhotoAlternateIcon />}
-                            onClick={e => {
-                              const folder = currentFolder || (libraryRoots.length === 1 ? libraryRoots[0] : '')
-                              if (folder) setUploadFolder(folder)
-                              else setUploadAnchor(e.currentTarget)
-                            }}
-                            sx={{ flexShrink: 0, py: 0, textTransform: 'none' }}>
-                            Додати
-                          </Button>
-                        </Tooltip>
-                      )}
-                    </Box>
-                  )}
+                  header={galleryHeader}
                   groups={groups} orderedFiles={orderedFiles} loading={loadingFiles}
                   recursive={recursive} onRecursiveChange={handleRecursiveChange}
                   sortField={sortField} sortDir={sortDir} groupBy={groupBy}
@@ -1049,7 +1125,7 @@ export default function App() {
                   onShowInFolder={isSearching || !currentFolder ? handleShowInApp : undefined}
                   library={!currentFolder}
                   reveal={reveal}
-                />
+                />}
               </Box>
 
               {/* Library — always mounted, hidden when not active */}
@@ -1112,6 +1188,10 @@ export default function App() {
               roots={libraryRoots}
               defaultPhotographer={settings.defaultPhotographer ?? ''}
               onDelete={setDeleteRequest}
+              onMove={files => setMoveTarget({
+                path: files[0].filePath, name: files[0].fileName, kind: 'file',
+                files: files.map(file => ({ path: file.filePath, name: file.fileName }))
+              })}
               onView={setLightboxFile}
               onFavorite={favorites ? handleFavorite : undefined}
               onRegrouped={canUngroup ? handleRuleGroups : undefined}
@@ -1199,14 +1279,43 @@ export default function App() {
       <RenameDialog target={renameTarget} onCancel={() => setRenameTarget(null)} onRenamed={handleRenamed} />
 
       <MoveDialog target={moveTarget} onCancel={() => setMoveTarget(null)}
-        onMoved={(oldPath, result) => { setMoveTarget(null); void handleRenamed(oldPath, result) }} />
+        onMoved={(oldPath, result) => {
+          setMoveTarget(null)
+          if (!result.sealed) { void handleRenamed(oldPath, result); return }
+          setSettings(result.settings)
+          handleHidden(oldPath, result.path.replace(/[\\/][^\\/]+$/, ''))
+        }}
+        onMovedMany={(moved, done) => {
+          if (done) setMoveTarget(null)
+          const last = moved[moved.length - 1]
+          if (last) setSettings(last.result.settings)
+          const sealed = moved.filter(item => item.result.sealed)
+          if (sealed.length) {
+            const gone = new Set(sealed.map(item => item.oldPath))
+            void window.electronAPI?.clearHttpCache?.()
+            forgetPlaceSource(path => gone.has(path))
+            setLightboxFile(prev => (prev && gone.has(prev.filePath) ? null : prev))
+            setFiles(prev => prev.filter(file => !gone.has(file.filePath)))
+          }
+          if (done) setSelectedPaths([])
+          if (sealed.length !== moved.length) {
+            loadFiles(currentFolder).catch(() => {})
+          }
+          loadAllTags(libraryRoots).catch(() => {})
+          markTagsChanged()
+        }} />
+
+      <MakeSecretDialog folder={makeSecret} onCancel={() => setMakeSecret(null)} onDone={path => handleHidden(path, path)} />
+
+      <SecretUnlockDialog folder={unlocking} onCancel={() => setUnlocking(null)}
+        onUnlocked={key => { setUnlocked({ path: unlocking!.path, key }); setUnlocking(null) }} />
 
       <SortFolderDialog folder={sortFolder} onCancel={() => setSortFolder(null)} onSorted={handleSorted} />
 
       {/* The gallery of all the folders does not say which one the photos are for. */}
       <Menu anchorEl={uploadAnchor} open={!!uploadAnchor} onClose={() => setUploadAnchor(null)}
         PaperProps={{ sx: { maxWidth: 360 } }}>
-        {libraryRoots.map(folder => (
+        {uploadRoots.map(folder => (
           <MenuItem key={folder} title={folder} onClick={() => { setUploadAnchor(null); setUploadFolder(folder) }}>
             <FolderIcon fontSize="small" sx={{ mr: 1, color: 'warning.main', flexShrink: 0 }} />
             <Typography variant="body2" noWrap>{folderName(folder)}</Typography>

@@ -40,9 +40,12 @@ public static class ApiFeatures
     /// <summary>Taking groups off several files at once: <c>PUT /api/media/tags/remove-groups</c>.</summary>
     public const string RemoveGroups = "remove-groups";
 
+    /// <summary>Folders encrypted behind a password: <c>/api/secret</c>, and <c>secret</c> in the folder tree.</summary>
+    public const string SecretFolders = "secret-folders";
+
     public static readonly string[] All =
     {
         Recaps, UnnamedFaces, GroupRules, GroupRulesReapply, FaceRejections, FaceRescan, Favorites,
-        PlacesNearest, Backup, ThumbnailCache, PictureSizes, Duplicates, Upload, RemoveGroups
+        PlacesNearest, Backup, ThumbnailCache, PictureSizes, Duplicates, Upload, RemoveGroups, SecretFolders
     };
 }

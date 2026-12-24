@@ -6,8 +6,12 @@ public sealed class RenameOutcome
 {
     public string? Path { get; init; }
     public bool Merged { get; init; }
+    public bool Sealed { get; init; }
     public AppSettings? Settings { get; init; }
-    /// <summary>merge, exists, invalid, or missing. Null when the rename happened.</summary>
+    /// <summary>
+    /// merge, exists, invalid, or missing. Null when the rename happened. With not_sealed it did
+    /// happen, into a secret folder, but what was moved could not be encrypted there.
+    /// </summary>
     public string? Code { get; init; }
     public string? Name { get; init; }
     public string? Destination { get; init; }
@@ -39,10 +43,12 @@ public class MediaRename
     private readonly FileSystemService _fs;
     // Absent in tests that are not about it.
     private readonly DuplicateStore? _duplicates;
+    private readonly SecretFolders? _secrets;
 
     public MediaRename(TagsService tags, FaceStore faces, ExifCache exif, ExifService exifReader,
-        SettingsService settings, FileSystemService fs, DuplicateStore? duplicates = null)
+        SettingsService settings, FileSystemService fs, DuplicateStore? duplicates = null, SecretFolders? secrets = null)
     {
+        _secrets = secrets;
         _tags = tags;
         _faces = faces;
         _exif = exif;
@@ -111,7 +117,19 @@ public class MediaRename
         if (isDir && !StoredPath.Same(Path.GetPathRoot(source) ?? "", Path.GetPathRoot(destination) ?? ""))
             return new RenameOutcome { Code = "cross_volume" };
 
-        return Relocate(source, Path.Combine(destination, Path.GetFileName(source)), merge, isDir);
+        var dest = Path.Combine(destination, Path.GetFileName(source));
+        if (!SecretFolders.IsSecret(destination)) return Relocate(source, dest, merge, isDir);
+
+        // Encrypting what is encrypted already, with a key of its own, would only bury it.
+        if (_secrets == null || (isDir && SecretFolders.HoldsSecret(source))) return new RenameOutcome { Code = "invalid" };
+        var outcome = Relocate(source, dest, merge, isDir);
+        if (outcome.Code != null) return outcome;
+        // The copy from before the move still says what the photo was.
+        if (!isDir) _tags.RefreshBackup(parent);
+        _secrets.SealStraysAsync(destination).GetAwaiter().GetResult();
+        return File.Exists(dest) || Directory.Exists(dest)
+            ? new RenameOutcome { Code = "not_sealed", Name = Path.GetFileName(source) }
+            : new RenameOutcome { Path = dest, Sealed = true, Settings = outcome.Settings };
     }
 
     /// <summary>
@@ -126,6 +144,7 @@ public class MediaRename
         try { root = Path.TrimEndingDirectorySeparator(Path.GetFullPath(rawFolder)); }
         catch { return new SortOutcome { Code = "invalid" }; }
         if (!Directory.Exists(root)) return new SortOutcome { Code = "missing" };
+        if (SecretFolders.IsSecret(root)) return new SortOutcome { Code = "invalid" };
 
         var tagsByFolder = new Dictionary<string, TagsFile>(StoredPath.Comparer);
         var planned = new List<(string Source, string Dest, bool Undated)>();
@@ -143,7 +162,8 @@ public class MediaRename
             var dest = Path.Combine(destDir, Path.GetFileName(file));
             if (StoredPath.Same(Path.GetFullPath(file), Path.GetFullPath(dest)))
                 continue;
-            if (File.Exists(dest) || !reserved.Add(dest)) { skipped++; continue; }
+            // Hiding a photo for good is not something sorting should do on the side.
+            if (File.Exists(dest) || SecretFolders.IsInside(dest) || !reserved.Add(dest)) { skipped++; continue; }
             planned.Add((file, dest, date == null));
         }
 
@@ -211,6 +231,7 @@ public class MediaRename
         while (pending.Count > 0)
         {
             var dir = pending.Pop();
+            if (SecretFolders.IsSecret(dir)) continue;
             IEnumerable<string> entries;
             try { entries = Directory.EnumerateFileSystemEntries(dir); }
             catch (Exception ex) when (ex is IOException or UnauthorizedAccessException) { continue; }
@@ -269,6 +290,8 @@ public class MediaRename
         }
         else if (isDir && Directory.Exists(dest))
         {
+            // Two secret folders may have different keys, and an open one would be hidden without being asked.
+            if (SecretFolders.IsSecret(source) || SecretFolders.IsSecret(dest)) return new RenameOutcome { Code = "invalid" };
             if (!merge) return new RenameOutcome { Code = "merge", Destination = dest };
             var clash = FirstClash(source, dest);
             if (clash != null) return new RenameOutcome { Code = "exists", Name = clash };
@@ -399,6 +422,7 @@ public class MediaRename
             {
                 if (File.Exists(target)) return name;
                 if (!Directory.Exists(target)) continue;
+                if (SecretFolders.IsSecret(entry) || SecretFolders.IsSecret(target)) return name;
                 var nested = FirstClash(entry, target);
                 if (nested != null) return name + "/" + nested;
             }

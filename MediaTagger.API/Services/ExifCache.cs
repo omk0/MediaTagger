@@ -47,6 +47,8 @@ public class ExifCache : IDisposable
         // of the cache after a crash only costs a re-read of those files.
         Execute("PRAGMA journal_mode=WAL");
         Execute("PRAGMA synchronous=NORMAL");
+        // Overwrite what is deleted, or the names of files made secret stay readable in here.
+        Execute("PRAGMA secure_delete=ON");
         Execute("""
             CREATE TABLE IF NOT EXISTS exif (
                 volume     TEXT    NOT NULL,
@@ -196,6 +198,32 @@ public class ExifCache : IDisposable
             if (from != to) map[from] = to;
         }
         ApplyRetarget(map);
+    }
+
+    /// <summary>Drops the metadata of files in a folder and below it.</summary>
+    public void ForgetUnder(string folder)
+    {
+        var root = CacheKey(folder);
+        lock (_gate)
+        {
+            var gone = _entries.Keys.Where(k => k.Volume == root.Volume && StoredPath.Covers(k.Path, root.Path)).ToList();
+            if (gone.Count == 0) return;
+            using var tx = _connection.BeginTransaction();
+            using var delete = _connection.CreateCommand();
+            delete.Transaction = tx;
+            delete.CommandText = "DELETE FROM exif WHERE volume = $v AND path = $p";
+            foreach (var key in gone)
+            {
+                delete.Parameters.Clear();
+                delete.Parameters.AddWithValue("$v", key.Volume);
+                delete.Parameters.AddWithValue("$p", key.Path);
+                delete.ExecuteNonQuery();
+            }
+            tx.Commit();
+            // The journal still has the rows as they were; this empties it.
+            Execute("PRAGMA wal_checkpoint(TRUNCATE)");
+            foreach (var key in gone) _entries.TryRemove(key, out _);
+        }
     }
 
     private static (string Volume, string Path) CacheKey(string fullPath) =>

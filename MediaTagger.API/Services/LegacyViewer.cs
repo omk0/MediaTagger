@@ -878,14 +878,15 @@ public sealed partial class LegacyViewer
         try
         {
             return Directory.EnumerateDirectories(folder)
-                .Where(d => !LibraryIndex.IsSkippedFolder(Path.GetFileName(d)))
+                // These browsers cannot decrypt, so a secret folder is not offered at all.
+                .Where(d => !LibraryIndex.IsSkippedFolder(Path.GetFileName(d)) && !SecretFolders.IsSecret(d))
                 .OrderBy(d => d, StringComparer.CurrentCultureIgnoreCase).ToList();
         }
         catch (UnauthorizedAccessException) { return new List<string>(); }
     }
 
     private bool IsLibraryFolder(string path) =>
-        !string.IsNullOrWhiteSpace(path) && _scope.Allows(path) && Directory.Exists(path);
+        !string.IsNullOrWhiteSpace(path) && _scope.Allows(path) && Directory.Exists(path) && !SecretFolders.IsSecret(path);
 
     /// <summary>A photo or video in the library, and nothing else kept beside them.</summary>
     private bool IsLibraryMedia(string path) =>

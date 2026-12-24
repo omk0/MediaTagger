@@ -93,6 +93,14 @@ public class TagsService
         FolderWritten?.Invoke(folderPath, tagsFile);
     }
 
+    /// <summary>Makes the backup the same as the file, for when the version before must not be kept.</summary>
+    public void RefreshBackup(string folderPath)
+    {
+        var path = Path.Combine(folderPath, TagsFileName);
+        lock (_writeGate)
+            if (File.Exists(path) && File.Exists(path + ".bak")) File.Copy(path, path + ".bak", overwrite: true);
+    }
+
     private static void PruneRemoved(TagsFile tagsFile)
     {
         if (tagsFile.Removed == null) return;
@@ -386,6 +394,7 @@ public class TagsService
         while (pending.Count > 0)
         {
             var dir = pending.Pop();
+            if (SecretFolders.IsSecret(dir)) continue;
             IEnumerable<string> entries;
             try { entries = Directory.EnumerateFileSystemEntries(dir); }
             catch (Exception ex) when (ex is UnauthorizedAccessException or IOException) { continue; }

@@ -37,6 +37,8 @@ builder.Services.AddSingleton<FaceRecognitionService>();
 builder.Services.AddSingleton<PlaceSuggestionService>();
 builder.Services.AddSingleton<DuplicateStore>();
 builder.Services.AddSingleton<DuplicateFinder>();
+builder.Services.AddSingleton<SecretVault>();
+builder.Services.AddSingleton<SecretFolders>();
 builder.Services.AddSingleton<TagBackupService>();
 builder.Services.AddHostedService(sp => sp.GetRequiredService<TagBackupService>());
 

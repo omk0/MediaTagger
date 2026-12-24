@@ -9,6 +9,7 @@ declare global {
       revealInExplorer: (filePath: string) => void
       openFile: (filePath: string) => void
       copyImage: (payload: { filePath?: string; dataUrl?: string }) => Promise<boolean>
+      clearHttpCache: () => Promise<void>
       isElectron: boolean
       /** Set when this window was launched with MEDIATAGGER_API_URL or a saved address. */
       apiOrigin?: string

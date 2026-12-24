@@ -177,10 +177,11 @@ public class FileSystemService
         var node = new FolderNode
         {
             Name = Path.GetFileName(rootPath) ?? rootPath,
-            Path = rootPath
+            Path = rootPath,
+            Secret = SecretFolders.IsSecret(rootPath)
         };
 
-        if (depth <= 0 || !Directory.Exists(rootPath))
+        if (depth <= 0 || node.Secret || !Directory.Exists(rootPath))
             return node;
 
         try

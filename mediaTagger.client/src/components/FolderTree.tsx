@@ -8,6 +8,8 @@ import DriveFileRenameOutlineIcon from '@mui/icons-material/DriveFileRenameOutli
 import DriveFileMoveIcon from '@mui/icons-material/DriveFileMove'
 import CalendarMonthIcon from '@mui/icons-material/CalendarMonth'
 import CloseIcon from '@mui/icons-material/Close'
+import LockIcon from '@mui/icons-material/Lock'
+import LockOutlinedIcon from '@mui/icons-material/LockOutlined'
 import { FolderNode } from '../api/client'
 import { folderKey } from '../utils/library'
 
@@ -26,16 +28,18 @@ interface RowProps {
   onRename?: () => void
   onMove?: () => void
   onSort?: () => void
+  onMakeSecret?: () => void
   onRemove?: () => void
 }
 
 export function FolderRow({
   name, title, icon = <FolderIcon />, depth = 0, selected = false, disabled = false, expanded, onToggle, onSelect,
-  onRename, onMove, onSort, onRemove
+  onRename, onMove, onSort, onMakeSecret, onRemove
 }: RowProps) {
   const buttons = [
     { label: 'Перемістити папку', icon: <DriveFileMoveIcon />, run: onMove },
     { label: 'Розкласти за датою (рік/місяць)', icon: <CalendarMonthIcon />, run: onSort },
+    { label: 'Зробити секретною', icon: <LockOutlinedIcon />, run: onMakeSecret },
     { label: 'Перейменувати папку', icon: <DriveFileRenameOutlineIcon />, run: onRename },
     { label: 'Прибрати з бібліотеки (файли лишаються на диску)', icon: <CloseIcon />, run: onRemove }
   ].filter(button => button.run)
@@ -72,7 +76,8 @@ export function FolderRow({
         <Box sx={{ width: 20, mr: 0.3, flexShrink: 0 }} />
       )}
       {React.cloneElement(icon, {
-        className: 'mt-folder', fontSize: 'small',
+        // Some looks draw a picture of a folder over that class.
+        className: icon.props.className ?? 'mt-folder', fontSize: 'small',
         sx: { mr: 0.8, color: selected ? 'inherit' : 'warning.main', opacity: disabled ? 0.4 : 1 }
       })}
       <Typography
@@ -103,18 +108,20 @@ export function FolderRow({
 interface Props {
   node: FolderNode
   selectedPath: string
-  onSelect: (path: string) => void
+  onSelect: (node: FolderNode) => void
   onRename: (node: FolderNode) => void
   onMove: (node: FolderNode) => void
   onSort: (node: FolderNode) => void
   /** Takes a library folder out of the library; the folders below it have no such button. */
   onRemove?: () => void
+  /** Absent when the API cannot encrypt folders. */
+  onMakeSecret?: (node: FolderNode) => void
   startExpanded?: boolean
   depth?: number
 }
 
 export function FolderTreeNode({
-  node, selectedPath, onSelect, onRename, onMove, onSort, onRemove, startExpanded = false, depth = 0
+  node, selectedPath, onSelect, onRename, onMove, onSort, onRemove, onMakeSecret, startExpanded = false, depth = 0
 }: Props) {
   const [expanded, setExpanded] = useState(startExpanded)
   const hasChildren = node.children.length > 0
@@ -124,15 +131,16 @@ export function FolderTreeNode({
       <FolderRow
         name={node.name || node.path}
         title={node.path}
-        icon={expanded && hasChildren ? <FolderOpenIcon /> : <FolderIcon />}
+        icon={node.secret ? <LockIcon className="mt-lock" titleAccess="Секретна папка" /> : expanded && hasChildren ? <FolderOpenIcon /> : <FolderIcon />}
         depth={depth}
         selected={!!selectedPath && folderKey(selectedPath) === folderKey(node.path)}
         expanded={hasChildren ? expanded : undefined}
         onToggle={() => setExpanded(!expanded)}
-        onSelect={() => onSelect(node.path)}
+        onSelect={() => onSelect(node)}
         onRename={() => onRename(node)}
         onMove={() => onMove(node)}
-        onSort={() => onSort(node)}
+        onSort={node.secret ? undefined : () => onSort(node)}
+        onMakeSecret={node.secret || !onMakeSecret ? undefined : () => onMakeSecret(node)}
         onRemove={onRemove}
       />
 
@@ -147,6 +155,7 @@ export function FolderTreeNode({
               onRename={onRename}
               onMove={onMove}
               onSort={onSort}
+              onMakeSecret={onMakeSecret}
               depth={depth + 1}
             />
           ))}

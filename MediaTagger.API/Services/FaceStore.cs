@@ -74,6 +74,8 @@ public class FaceStore : IDisposable
 
         Execute("PRAGMA journal_mode=WAL");
         Execute("PRAGMA synchronous=NORMAL");
+        // Overwrite what is deleted, or the names and faces of files made secret stay readable in here.
+        Execute("PRAGMA secure_delete=ON");
         Execute("""
             CREATE TABLE IF NOT EXISTS files (
                 volume  TEXT    NOT NULL,
@@ -374,6 +376,30 @@ public class FaceStore : IDisposable
                 foreach (var key in _rejections.Keys)
                     if (key.FaceId == id) _rejections.TryRemove(key, out _);
             }
+        }
+        Interlocked.Increment(ref _version);
+    }
+
+    /// <summary>Drops everything known about files in a folder and below it, what the user said included.</summary>
+    public void ForgetUnder(string folder)
+    {
+        var root = CacheKey(folder);
+        lock (_gate)
+        {
+            var gone = _files.Keys.Where(k => k.Volume == root.Volume && StoredPath.Covers(k.Path, root.Path)).ToList();
+            if (gone.Count == 0) return;
+            var droppedFaces = new List<long>();
+            using var tx = _connection.BeginTransaction();
+            foreach (var key in gone) DropFileRows(key.Volume, key.Path, tx, droppedFaces);
+            tx.Commit();
+            // The journal still has the rows as they were; this empties it.
+            Execute("PRAGMA wal_checkpoint(TRUNCATE)");
+
+            foreach (var key in gone) _files.TryRemove(key, out _);
+            var dropped = droppedFaces.ToHashSet();
+            foreach (var id in dropped) _labels.TryRemove(id, out _);
+            foreach (var key in _rejections.Keys)
+                if (dropped.Contains(key.FaceId)) _rejections.TryRemove(key, out _);
         }
         Interlocked.Increment(ref _version);
     }

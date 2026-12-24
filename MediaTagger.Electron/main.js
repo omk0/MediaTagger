@@ -356,6 +356,10 @@ ipcMain.handle('copy-image', (event, { filePath, dataUrl } = {}) => {
   return true
 })
 
+ipcMain.handle('clear-http-cache', async event => {
+  if (fromOurWindow(event)) await event.sender.session.clearCache()
+})
+
 ipcMain.handle('set-api-origin', async (event, raw) => {
   if (!fromOurWindow(event)) throw new Error('not allowed')
   const next = normalizeApiOrigin(raw)

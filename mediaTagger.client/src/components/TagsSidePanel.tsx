@@ -12,6 +12,7 @@ import MapIcon from '@mui/icons-material/Map'
 import ContentCopyIcon from '@mui/icons-material/ContentCopy'
 import ContentPasteIcon from '@mui/icons-material/ContentPaste'
 import DeleteIcon from '@mui/icons-material/DeleteOutline'
+import DriveFileMoveIcon from '@mui/icons-material/DriveFileMove'
 import InfoOutlinedIcon from '@mui/icons-material/InfoOutlined'
 import FavoriteIcon from '@mui/icons-material/Favorite'
 import FavoriteBorderIcon from '@mui/icons-material/FavoriteBorder'
@@ -83,6 +84,8 @@ interface Props {
   defaultPhotographer: string
   /** Asks to delete these files from disk; the confirmation is the app's. */
   onDelete: (files: MediaFile[]) => void
+  /** Moves the whole selection into one folder. Only the bulk panel offers it. */
+  onMove?: (files: MediaFile[]) => void
   /** Opens the photo in the viewer. A touch screen cannot double-click a tile; it taps the preview here. */
   onView?: (file: MediaFile) => void
   /**
@@ -211,7 +214,7 @@ function PanelFrame({ docked, open, phone, onClose, children }: {
 
 export function TagsSidePanel({
   selection, docked = false, open = selection.length > 0, onClose, onSaved, onAutoSaved, allTags, roots,
-  defaultPhotographer, onDelete, onView, onFavorite, onRegrouped, copiedPeople, onCopyPeople
+  defaultPhotographer, onDelete, onMove, onView, onFavorite, onRegrouped, copiedPeople, onCopyPeople
 }: Props) {
   const file = selection.length === 1 ? selection[0] : null
   const bulk = selection.length > 1
@@ -591,6 +594,12 @@ export function TagsSidePanel({
             >
               {saving ? 'Застосування...' : `Додати теги до ${selection.length} файлів`}
             </Button>
+            {onMove && (
+              <Button fullWidth size="small" startIcon={<DriveFileMoveIcon />} sx={{ mt: 1 }}
+                onClick={() => onMove(selection)} disabled={saving}>
+                Перемістити {selection.length} файлів
+              </Button>
+            )}
             <Button fullWidth color="error" size="small" startIcon={<DeleteIcon />} sx={{ mt: 1 }}
               onClick={() => onDelete(selection)} disabled={saving}>
               Видалити {selection.length} файлів з диска
