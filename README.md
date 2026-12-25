@@ -470,6 +470,8 @@ npm run build
 npm start
 ```
 
+У Windows обидва кроки робить `build-and-start.ps1`: збирає поточний код, закриває відкритий з цієї папки MediaTagger і запускає новий. Якщо код не зібрався, відкритий застосунок лишається працювати. Його зручно запускати ярликом з командою `powershell -ExecutionPolicy Bypass -File <папка>\build-and-start.ps1`.
+
 Electron сам стартує опублікований API з `MediaTagger.API/bin/publish`; якщо його ще немає — використає `dotnet run`. Якщо `MEDIATAGGER_API_URL` вказує на іншу машину, локальний API не запускається — див. розділ нижче.
 
 ---
