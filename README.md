@@ -165,6 +165,18 @@ npm run dev
 
 ---
 
+## Дата кількох фото
+
+Виберіть кілька фото чи відео (Ctrl або Shift) і натисніть **Змінити дату** в бічній панелі. Є три способи:
+
+- **Однакова для всіх** — усі вибрані отримують ту саму дату й час. Підходить для сканів.
+- **Зсунути всі разом** — ви вказуєте правильну дату найранішого фото, а решта зсувається на стільки ж. Підходить, коли на камері збився годинник: порядок і проміжки між знімками лишаються.
+- **Як у файлі** — прибирає дати, вказані вручну, і файли знову йдуть за датою з EXIF, назви або змінення.
+
+Нова дата пишеться в `_tags.json`, самі файли не змінюються. Кнопка **Повернути** поруч із результатом повертає попередні дати, доки вибір той самий.
+
+---
+
 ## Поворот фото
 
 Фото повертається на 90° в самому файлі, тож інші програми, провідник і drag & drop теж бачать його повернутим.
@@ -358,6 +370,7 @@ npm run build -- --win --dir
 | GET | `/api/media/folder-tree?rootPath=...` | Дерево папок |
 | PUT | `/api/media/tags` | Оновити теги файлу. Позначку `favorite` не змінює |
 | PUT | `/api/media/tags/remove-groups` | Прибрати компанії з файлів (`{ filePaths, groups }`). `updated` — скільки файлів їх мали. Правила компаній не запускаються. Потрібна можливість `remove-groups` |
+| PUT | `/api/media/dates` | Змінити дату зйомки файлів, кожному свою (`{ files: [{ filePath, date }] }`). `date: null` прибирає дату, вказану вручну, і файл знову йде за своєю. Решта тегів не змінюється. Потрібна можливість `bulk-dates` |
 | PUT | `/api/media/favorite` | Позначити файли як улюблені (`{ filePaths, favorite: true }`) або зняти позначку (`favorite: false`). Решта тегів не змінюється, правила компаній не запускаються. Потрібна можливість `favorites` |
 | POST | `/api/media/search` | Пошук по тегах; `favorite: true` — лише улюблені (можливість `favorites`) |
 | POST | `/api/media/upload?folderPath=...&fileName=...&nameByDate=true&modified=...` | Додати один файл у папку бібліотеки. Тіло запиту — сам файл, `Content-Type: application/octet-stream` (інший тип — 415). `modified` — час файлу на пристрої, мілісекунди від 1970. Відповідь: `{ path, existed, undated }`. Потрібна можливість `upload` |
@@ -401,7 +414,7 @@ npm run build -- --win --dir
 
 ### Можливості API
 
-`GET /health` відповідає `{"ok":true,"auth":false,"features":["recaps","unnamed-faces","group-rules","group-rules-reapply","face-rejections","face-rescan","favorites","places-nearest","backup","thumbnail-cache","picture-sizes","duplicates","upload","remove-groups","secret-folders","rotate"]}`. Поле `features` — список імен, які цей процес API вміє. Вікно бере лише перетин зі своїм списком і не викликає маршрут, якого в списку немає.
+`GET /health` відповідає `{"ok":true,"auth":false,"features":["recaps","unnamed-faces","group-rules","group-rules-reapply","face-rejections","face-rescan","favorites","places-nearest","backup","thumbnail-cache","picture-sizes","duplicates","upload","remove-groups","secret-folders","rotate","bulk-dates"]}`. Поле `features` — список імен, які цей процес API вміє. Вікно бере лише перетин зі своїм списком і не викликає маршрут, якого в списку немає.
 
 Старіший API відповідає на `/health` без `features`. Тоді вікно вважає, що нових можливостей немає, і замість порожнього екрана чи прихованої помилки 404 пише, що сервер їх не підтримує і його треба оновити. Сервер не чекає підтвердження від вікна: він лише публікує те, що реалізовано.
 
@@ -425,6 +438,7 @@ npm run build -- --win --dir
 | `remove-groups` | Компанії вибраних фото з × у бічній панелі і `PUT /api/media/tags/remove-groups` |
 | `secret-folders` | Замок **Зробити секретною** в дереві папок і маршрути `/api/secret` |
 | `rotate` | Кнопки повороту фото в переглядачі, меню плитки й бічній панелі; `POST /api/media/rotate` |
+| `bulk-dates` | Кнопка **Змінити дату** в бічній панелі для кількох вибраних файлів і `PUT /api/media/dates` |
 
 ## Запуск одною командою
 
@@ -559,7 +573,7 @@ dotnet run
 
 У PowerShell та сама змінна: `$env:MediaTagger__ListenUrl = "http://0.0.0.0:5001"`.
 
-У консолі буде рядок `Access key:`. Той самий ключ лежить у `access-key.txt` у каталозі кешу. З ПК перевірте `https://<ip-nas>:5001/health` — відповідь `{"ok":true,"auth":true,"features":["recaps","unnamed-faces","group-rules","group-rules-reapply","face-rejections","face-rescan","favorites","places-nearest","backup","thumbnail-cache","picture-sizes","duplicates","upload","remove-groups","secret-folders","rotate"]}`. Без поля `features` вікно вважає API старішим і не викликає нові маршрути. Браузер попередить про сертифікат; саме вікно програми приймає його саме.
+У консолі буде рядок `Access key:`. Той самий ключ лежить у `access-key.txt` у каталозі кешу. З ПК перевірте `https://<ip-nas>:5001/health` — відповідь `{"ok":true,"auth":true,"features":["recaps","unnamed-faces","group-rules","group-rules-reapply","face-rejections","face-rescan","favorites","places-nearest","backup","thumbnail-cache","picture-sizes","duplicates","upload","remove-groups","secret-folders","rotate","bulk-dates"]}`. Без поля `features` вікно вважає API старішим і не викликає нові маршрути. Браузер попередить про сертифікат; саме вікно програми приймає його саме.
 
 ### ПК — вікно застосунку
 

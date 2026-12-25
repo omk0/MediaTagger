@@ -46,9 +46,13 @@ public static class ApiFeatures
     /// <summary>Turning photos by quarters on disk: <c>POST /api/media/rotate</c>.</summary>
     public const string Rotate = "rotate";
 
+    /// <summary>Changing the date of several files at once: <c>PUT /api/media/dates</c>.</summary>
+    public const string BulkDates = "bulk-dates";
+
     public static readonly string[] All =
     {
         Recaps, UnnamedFaces, GroupRules, GroupRulesReapply, FaceRejections, FaceRescan, Favorites,
-        PlacesNearest, Backup, ThumbnailCache, PictureSizes, Duplicates, Upload, RemoveGroups, SecretFolders, Rotate
+        PlacesNearest, Backup, ThumbnailCache, PictureSizes, Duplicates, Upload, RemoveGroups, SecretFolders, Rotate,
+        BulkDates
     };
 }

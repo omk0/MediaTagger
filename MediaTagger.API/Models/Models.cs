@@ -212,6 +212,22 @@ public class RemoveGroupsRequest
     public List<string> Groups { get; set; } = new();
 }
 
+/// <summary>
+/// Sets when files were taken, each to its own date: a shifted series keeps its intervals.
+/// Nothing else on them changes.
+/// </summary>
+public class SetDatesRequest
+{
+    public List<FileDate> Files { get; set; } = new();
+}
+
+public class FileDate
+{
+    public string FilePath { get; set; } = "";
+    /// <summary>Null takes off a date set by hand, so the file goes by its own again.</summary>
+    public DateTime? Date { get; set; }
+}
+
 /// <summary>Marks files as favorites, or takes the mark off. Nothing else on them changes.</summary>
 public class FavoriteRequest
 {

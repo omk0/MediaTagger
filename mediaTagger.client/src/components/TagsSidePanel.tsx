@@ -16,10 +16,12 @@ import DriveFileMoveIcon from '@mui/icons-material/DriveFileMove'
 import RotateLeftIcon from '@mui/icons-material/RotateLeft'
 import RotateRightIcon from '@mui/icons-material/RotateRight'
 import InfoOutlinedIcon from '@mui/icons-material/InfoOutlined'
+import EventIcon from '@mui/icons-material/Event'
 import FavoriteIcon from '@mui/icons-material/Favorite'
 import FavoriteBorderIcon from '@mui/icons-material/FavoriteBorder'
-import { MediaFile, FileTags, Coordinates, BulkTagsRequest, apiIsLocal, mediaApi, THUMB_SIZE, THUMB_SIZE_SMALL } from '../api/client'
+import { MediaFile, FileTags, FileDate, Coordinates, BulkTagsRequest, apiIsLocal, mediaApi, THUMB_SIZE, THUMB_SIZE_SMALL } from '../api/client'
 import { remoteHides } from '../remoteUi'
+import { ChangeDatesDialog } from './ChangeDatesDialog'
 import { CoordinatePicker } from './CoordinatePicker'
 import { Thumbnail } from './Thumbnail'
 import { PhotoFaces } from './PhotoFaces'
@@ -29,6 +31,7 @@ import { FavoriteButton, FAVORITE_COLOR } from './FavoriteButton'
 import { TagField, TagTextField, TagsField } from './TagFields'
 import { useElectron } from '../hooks/useElectron'
 import { describeApiError } from '../utils/apiErrors'
+import { dateRange, storedDate, toDateTimeLocal } from '../utils/dates'
 import { fallbackDate } from '../utils/mediaOrder'
 import { usePhoneLayout } from '../hooks/usePhoneLayout'
 import { noteTagsUsed } from '../hooks/useTagOrder'
@@ -104,6 +107,11 @@ interface Props {
    */
   onRegrouped?: (change: GroupChange) => void
   /**
+   * Fired after the dates of the selection were changed, or put back, so the grid can catch up.
+   * Left out where the API cannot change several at once.
+   */
+  onDated?: (dates: FileDate[]) => void
+  /**
    * People copied from one photo, to paste onto the next ones. Kept by the app, so the
    * panel beside the gallery and the one in the viewer share them.
    */
@@ -112,16 +120,6 @@ interface Props {
 }
 
 type SaveState = 'idle' | 'saving' | 'saved' | 'error'
-
-// <input type="datetime-local"> wants "YYYY-MM-DDTHH:mm" in local time, with no
-// timezone suffix — Date's own ISO output is UTC and won't populate the field.
-function toDateTimeLocal(iso?: string): string {
-  if (!iso) return ''
-  const d = new Date(iso)
-  if (isNaN(d.getTime())) return ''
-  const pad = (n: number) => String(n).padStart(2, '0')
-  return `${d.getFullYear()}-${pad(d.getMonth() + 1)}-${pad(d.getDate())}T${pad(d.getHours())}:${pad(d.getMinutes())}`
-}
 
 // Says where the date in the field comes from. With no date in EXIF and none set by hand,
 // the field shows the date in the file's name, else when the file was last modified; that
@@ -219,7 +217,7 @@ function PanelFrame({ docked, open, phone, onClose, children }: {
 
 export function TagsSidePanel({
   selection, docked = false, open = selection.length > 0, onClose, onSaved, onAutoSaved, allTags, roots,
-  defaultPhotographer, onDelete, onMove, onRotate, onView, onFavorite, onRegrouped, copiedPeople, onCopyPeople
+  defaultPhotographer, onDelete, onMove, onRotate, onView, onFavorite, onRegrouped, onDated, copiedPeople, onCopyPeople
 }: Props) {
   const file = selection.length === 1 ? selection[0] : null
   const bulk = selection.length > 1
@@ -260,6 +258,9 @@ export function TagsSidePanel({
   const [bulkResult, setBulkResult] = useState<string | null>(null)
   // The group last taken off the selection and the files that had it, to put it back.
   const [ungrouped, setUngrouped] = useState<{ name: string; paths: string[] } | null>(null)
+  const [datesOpen, setDatesOpen] = useState(false)
+  // The dates the selection had before the last change, to put them back.
+  const [undated, setUndated] = useState<FileDate[] | null>(null)
   const autoSaveTimer = useRef<ReturnType<typeof setTimeout>>()
   // Holds a write that has been promised to the user but not yet sent.
   const pending = useRef<TagWrite | null>(null)
@@ -312,6 +313,8 @@ export function TagsSidePanel({
     setBulkPeople([]); setBulkGroups([]); setBulkAlbums([]); setBulkPlace(''); setBulkPhotographer('')
     setBulkResult(null)
     setUngrouped(null)
+    setUndated(null)
+    setDatesOpen(false)
   }, [selection.length, selection[0]?.filePath])
 
   /** Takes a group off the files that have it, or puts it back on those it was taken off. */
@@ -321,6 +324,7 @@ export function TagsSidePanel({
     const change: GroupChange = on ? { added: byFile, removed: {} } : { added: {}, removed: byFile }
     setSaving(true)
     setUngrouped(null)
+    setUndated(null)
     try {
       await tagWrites.inOrder(async () => {
         if (on) await mediaApi.bulkAddTags({ filePaths: paths, people: [], groups: [name], albums: [] })
@@ -337,10 +341,29 @@ export function TagsSidePanel({
     }
   }
 
+  /** Writes the dates; `before` is what to offer to put back, left out when that is what this does. */
+  const changeDates = async (dates: FileDate[], before?: FileDate[]) => {
+    setDatesOpen(false)
+    setSaving(true)
+    setUngrouped(null)
+    setUndated(null)
+    try {
+      await tagWrites.inOrder(() => mediaApi.setDates(dates))
+      setBulkResult(before ? `Дату змінено: ${dates.length} файлів` : `Дату повернено: ${dates.length} файлів`)
+      if (before) setUndated(before)
+      onDated?.(dates)
+    } catch (e) {
+      setBulkResult(describeApiError(e, 'Не вдалося змінити дату'))
+    } finally {
+      setSaving(false)
+    }
+  }
+
   const handleBulkApply = async () => {
     if (!bulk) return
     setSaving(true)
     setUngrouped(null)
+    setUndated(null)
     try {
       const request: BulkTagsRequest = {
         filePaths: selection.map(f => f.filePath),
@@ -553,6 +576,17 @@ export function TagsSidePanel({
             {onFavorite && (
               <BulkFavorites selection={selection} onFavorite={onFavorite} />
             )}
+            {onDated && (
+              <Box sx={{ display: 'flex', alignItems: 'center', gap: 1, flexWrap: 'wrap' }}>
+                <EventIcon fontSize="small" sx={{ color: 'text.disabled' }} />
+                <Typography variant="body2" sx={{ flex: 1, minWidth: 120 }}>
+                  Дата: {dateRange(selection)}
+                </Typography>
+                <Button size="small" variant="outlined" disabled={saving} onClick={() => setDatesOpen(true)}>
+                  Змінити дату
+                </Button>
+              </Box>
+            )}
 
             <Typography variant="caption" color="text.secondary">
               Теги <strong>додаються</strong> до наявних. Дата, координати та нотатки
@@ -596,6 +630,12 @@ export function TagsSidePanel({
                 {ungrouped && (
                   <Button size="small" sx={{ ml: 1, py: 0, minWidth: 0, textTransform: 'none' }}
                     onClick={() => { void changeGroup(ungrouped, true) }}>
+                    Повернути
+                  </Button>
+                )}
+                {undated && (
+                  <Button size="small" sx={{ ml: 1, py: 0, minWidth: 0, textTransform: 'none' }}
+                    onClick={() => { void changeDates(undated) }}>
                     Повернути
                   </Button>
                 )}
@@ -826,6 +866,15 @@ export function TagsSidePanel({
         </>
       )}
     </PanelFrame>
+
+      {bulk && onDated && (
+        <ChangeDatesDialog open={datesOpen} files={selection} onCancel={() => setDatesOpen(false)}
+          onApply={dates => {
+            const changed = new Set(dates.map(d => d.filePath))
+            void changeDates(dates, selection.filter(f => changed.has(f.filePath))
+              .map(f => ({ filePath: f.filePath, date: storedDate(f) })))
+          }} />
+      )}
 
       {file && (
         <CoordinatePicker

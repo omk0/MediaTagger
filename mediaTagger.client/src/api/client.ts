@@ -294,6 +294,9 @@ export interface GroupRulesReapplyResult extends TagsWriteResult {
   losing: number
 }
 
+/** When a file was taken; null takes off a date set by hand, so the file goes by its own again. */
+export interface FileDate { filePath: string; date: string | null }
+
 export interface BulkTagsRequest {
   filePaths: string[]
   people: string[]
@@ -457,6 +460,9 @@ export const mediaApi = {
   // Takes groups off a selection; nothing else on the files changes. Needs the `remove-groups` feature.
   removeGroups: (filePaths: string[], groups: string[]) =>
     written(api.put('/media/tags/remove-groups', { filePaths, groups })),
+  // Sets the date of each file; nothing else on them changes. Needs the `bulk-dates` feature.
+  setDates: (files: FileDate[]) =>
+    written(api.put('/media/dates', { files })),
   // Marks or unmarks favorites; nothing else on the files changes. Needs the `favorites` feature.
   setFavorite: (filePaths: string[], favorite: boolean) =>
     written(api.put('/media/favorite', { filePaths, favorite })),

@@ -194,6 +194,46 @@ public class TagsSafetyTests : IDisposable
     }
 
     [Fact]
+    public void Dates_are_set_file_by_file_and_change_nothing_else()
+    {
+        var a = Photo("a.jpg");
+        var b = Photo("b.jpg");
+        _tags.UpdateFileTags(a, new FileTags { People = new() { "Анна" }, Notes = "море", DateTaken = new DateTime(2021, 7, 1) });
+        _tags.SetFavorite(new[] { a }, true);
+
+        var result = _tags.SetDates(new FileDate[]
+        {
+            new() { FilePath = a, Date = new DateTime(2019, 5, 1, 10, 0, 7) },
+            new() { FilePath = b, Date = new DateTime(2019, 5, 1, 10, 3, 0) }
+        });
+
+        Assert.Equal(2, result.Updated);
+        var tags = _tags.GetFileTags(a);
+        Assert.Equal(new DateTime(2019, 5, 1, 10, 0, 7), tags.DateTaken);
+        Assert.Equal(new[] { "Анна" }, tags.People);
+        Assert.Equal("море", tags.Notes);
+        Assert.True(tags.Favorite);
+        Assert.Equal(new DateTime(2019, 5, 1, 10, 3, 0), _tags.GetFileTags(b).DateTaken);
+    }
+
+    [Fact]
+    public void Taking_a_date_off_leaves_the_other_tags_and_records_nothing_for_an_untagged_file()
+    {
+        var a = Photo("a.jpg");
+        var b = Photo("b.jpg");
+        _tags.SetDates(new FileDate[] { new() { FilePath = b } });
+        Assert.False(File.Exists(TagsPath));
+
+        _tags.UpdateFileTags(a, new FileTags { Notes = "море", DateTaken = new DateTime(2021, 7, 1) });
+        _tags.SetDates(new FileDate[] { new() { FilePath = a }, new() { FilePath = b } });
+
+        var file = _tags.ReadTagsFile(_dir);
+        Assert.Null(file.Files["a.jpg"].DateTaken);
+        Assert.Equal("море", file.Files["a.jpg"].Notes);
+        Assert.False(file.Files.ContainsKey("b.jpg"));
+    }
+
+    [Fact]
     public void A_whole_tags_write_keeps_the_favorite_mark_whatever_it_says()
     {
         var photo = Photo();

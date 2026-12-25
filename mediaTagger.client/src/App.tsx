@@ -52,7 +52,7 @@ import { ServerConnect } from './components/ServerConnect'
 import { GroupRulesDialog } from './components/GroupRulesDialog'
 import {
   mediaApi, settingsApi, facesApi, apiIsLocal, apiIsOpen, AppSettings, ScanProgress, RenameResponse,
-  MediaFile, FileTags, FolderNode, AllTagsResponse, SearchRequest, BulkTagsRequest, SortByDateResponse,
+  MediaFile, FileTags, FolderNode, AllTagsResponse, SearchRequest, BulkTagsRequest, FileDate, SortByDateResponse,
   checkServer, unlockServer, onAccessDenied, readAccessKey, FEATURES
 } from './api/client'
 import { remoteHides } from './remoteUi'
@@ -253,6 +253,7 @@ export default function App() {
   const canUngroup = useFeature(FEATURES.removeGroups) === true
   const secretFolders = useFeature(FEATURES.secretFolders) === true
   const canRotate = useFeature(FEATURES.rotate) === true
+  const canDate = useFeature(FEATURES.bulkDates) === true
   const [makeSecret, setMakeSecret] = useState<FolderNode | null>(null)
   const [unlocking, setUnlocking] = useState<FolderNode | null>(null)
   // The one unlocked folder. Its key is nowhere else, so clearing this locks it.
@@ -768,6 +769,15 @@ export default function App() {
     handleTagsSaved({ filePaths: [], people: [], groups: [], albums: [] }, change.added)
   }, [handleTagsSaved])
 
+  // With no date of its own in the tags a file goes by the one in its metadata, as the server lists it.
+  const handleDated = useCallback((dates: FileDate[]) => {
+    const byPath = new Map(dates.map(d => [d.filePath, d.date]))
+    setFiles(prev => prev.map(f => (byPath.has(f.filePath)
+      ? { ...f, tags: { ...f.tags, dateTaken: byPath.get(f.filePath) ?? f.exif?.dateTaken } }
+      : f)))
+    markTagsChanged()
+  }, [markTagsChanged])
+
   // A tag chip saved itself. Patch what is already loaded rather than reloading the
   // folder — loadFiles clears the selection, which would close the panel mid-edit.
   // The favorite mark is the server's own (a tags write keeps it), so the panel's copy
@@ -1274,6 +1284,7 @@ export default function App() {
               onView={setLightboxFile}
               onFavorite={favorites ? handleFavorite : undefined}
               onRegrouped={canUngroup ? handleRuleGroups : undefined}
+              onDated={canDate ? handleDated : undefined}
               copiedPeople={copiedPeople}
               onCopyPeople={setCopiedPeople}
             />
