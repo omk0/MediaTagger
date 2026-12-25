@@ -216,6 +216,22 @@ public class FaceModelVersionTests
 public class LibraryListingTests
 {
     [Fact]
+    public void The_folder_tree_reaches_the_deepest_folders_and_leaves_a_circle_of_links()
+    {
+        using var world = new LibraryWorld();
+        var deepest = Path.Combine(world.Library, "1", "2", "3", "4", "5", "6");
+        Directory.CreateDirectory(deepest);
+        try { Directory.CreateSymbolicLink(Path.Combine(world.Library, "1", "back"), world.Library); }
+        catch (IOException) { /* Windows allows links only to some users; the depth is checked anyway. */ }
+
+        var node = world.Files.GetFolderTree(world.Library);
+        for (var level = 1; level <= 6; level++) node = Assert.Single(node.Children, c => c.Name == $"{level}");
+        Assert.Equal(deepest, node.Path);
+        // The window reads it as JSON, which nests only so deep.
+        System.Text.Json.JsonSerializer.Serialize(world.Files.GetFolderTree(world.Library));
+    }
+
+    [Fact]
     public void The_whole_library_listing_is_reused_until_something_changes()
     {
         using var world = new LibraryWorld();

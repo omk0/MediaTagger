@@ -172,7 +172,14 @@ public class FileSystemService
         };
     }
 
-    public FolderNode GetFolderTree(string rootPath, int depth = 3)
+    // Each level takes two of the 64 that JSON may nest.
+    private const int MaxTreeDepth = 25;
+    // A link may lead back to a folder above it, so little is followed behind one.
+    private const int MaxDepthBehindLink = 3;
+
+    public FolderNode GetFolderTree(string rootPath) => GetFolderTree(rootPath, MaxTreeDepth);
+
+    private static FolderNode GetFolderTree(string rootPath, int depth)
     {
         var node = new FolderNode
         {
@@ -186,13 +193,15 @@ public class FileSystemService
 
         try
         {
-            foreach (var dir in Directory.EnumerateDirectories(rootPath)
-                         .Where(d => !LibraryIndex.IsSkippedFolder(Path.GetFileName(d))))
+            foreach (var dir in new DirectoryInfo(rootPath).EnumerateDirectories()
+                         .Where(d => !LibraryIndex.IsSkippedFolder(d.Name)))
             {
-                node.Children.Add(GetFolderTree(dir, depth - 1));
+                var link = dir.Attributes.HasFlag(FileAttributes.ReparsePoint);
+                node.Children.Add(GetFolderTree(Path.Combine(rootPath, dir.Name),
+                    link ? Math.Min(depth - 1, MaxDepthBehindLink) : depth - 1));
             }
         }
-        catch (UnauthorizedAccessException) { }
+        catch (Exception ex) when (ex is UnauthorizedAccessException or IOException) { }
 
         return node;
     }
