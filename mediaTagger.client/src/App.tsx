@@ -14,6 +14,8 @@ import PhotoLibraryIcon from '@mui/icons-material/PhotoLibrary'
 import PhotoLibraryOutlinedIcon from '@mui/icons-material/PhotoLibraryOutlined'
 import HistoryIcon from '@mui/icons-material/History'
 import PhotoAlbumIcon from '@mui/icons-material/PhotoAlbum'
+import VisibilityIcon from '@mui/icons-material/Visibility'
+import VisibilityOffIcon from '@mui/icons-material/VisibilityOff'
 import PhotoAlbumOutlinedIcon from '@mui/icons-material/PhotoAlbumOutlined'
 import FaceIcon from '@mui/icons-material/Face'
 import FaceOutlinedIcon from '@mui/icons-material/FaceOutlined'
@@ -64,6 +66,7 @@ import {
 } from './utils/library'
 import { GroupChange, regroup } from './utils/tagWrites'
 import { TurnDegrees, canTurn, describeRotateFailures, turnedPatch } from './utils/rotate'
+import { hiddenFiles, NONE_HIDDEN } from './utils/hiddenAlbums'
 import { sortFiles, groupFiles, SortField, SortDir, GroupField } from './utils/mediaOrder'
 import { GalleryAnchor } from './utils/galleryLayout'
 import { Place, Search, TrailEntry, sameFiles } from './utils/trail'
@@ -254,11 +257,14 @@ export default function App() {
   const secretFolders = useFeature(FEATURES.secretFolders) === true
   const canRotate = useFeature(FEATURES.rotate) === true
   const canDate = useFeature(FEATURES.bulkDates) === true
+  const canHideAlbums = useFeature(FEATURES.hiddenAlbums) === true
+  // Photos of hidden albums are in the gallery for now, until the button over it or a restart.
+  const [showHidden, setShowHidden] = useState(false)
   const [makeSecret, setMakeSecret] = useState<FolderNode | null>(null)
   const [unlocking, setUnlocking] = useState<FolderNode | null>(null)
   // The one unlocked folder. Its key is nowhere else, so clearing this locks it.
   const [unlocked, setUnlocked] = useState<{ path: string; key: CryptoKey } | null>(null)
-  // Why the last favorite change did not stick.
+  // Why the last favorite change, or hiding an album, did not stick.
   const [favoriteError, setFavoriteError] = useState('')
   const [rotateError, setRotateError] = useState('')
   // People copied in a tags panel, to paste onto the next photos: beside the gallery or in the viewer.
@@ -301,9 +307,22 @@ export default function App() {
     () => (lightboxFile ? files.find(f => f.filePath === lightboxFile.filePath) ?? lightboxFile : null),
     [files, lightboxFile])
 
+  // Photos of hidden albums are left out of folders, not of what was searched for.
+  const hiddenPaths = useMemo(
+    () => (isSearching ? NONE_HIDDEN : hiddenFiles(files, settings.hiddenAlbums)),
+    [files, settings.hiddenAlbums, isSearching])
+  // One being worked on stays until it is let go: Delete must not take photos nobody sees, and
+  // the one just put into such an album would vanish from under its open panel or viewer.
+  const inUse = [...selectedPaths, lightboxFile?.filePath, reveal && reveal.offset === undefined ? reveal.path : undefined]
+    .filter((path): path is string => !!path && hiddenPaths.has(path)).join('\n')
+  const inGallery = useMemo(() => {
+    if (showHidden || !hiddenPaths.size) return files
+    const kept = new Set(inUse.split('\n'))
+    return files.filter(f => !hiddenPaths.has(f.filePath) || kept.has(f.filePath))
+  }, [files, hiddenPaths, showHidden, inUse])
   // The order on screen. It lives here rather than in the gallery because the
   // lightbox has to step through photos in the same order the grid shows them.
-  const sorted = useMemo(() => sortFiles(files, sortField, sortDir), [files, sortField, sortDir])
+  const sorted = useMemo(() => sortFiles(inGallery, sortField, sortDir), [inGallery, sortField, sortDir])
   const groups = useMemo(() => groupFiles(sorted, groupBy), [sorted, groupBy])
   const orderedFiles = useMemo(
     () => (groupBy === 'none' ? sorted : groups.flatMap(g => g.files)),
@@ -843,6 +862,23 @@ export default function App() {
   const rotateOne = useCallback(
     (file: MediaFile, degrees: TurnDegrees) => handleRotate([file], degrees), [handleRotate])
 
+  const handleHideAlbum = async (album: string, hidden: boolean) => {
+    try {
+      const { data } = await settingsApi.hideAlbum(album, hidden)
+      setSettings(prev => ({ ...prev, hiddenAlbums: data }))
+      if (hidden) letGoOfHidden(data)
+    } catch (e) {
+      setFavoriteError(describeApiError(e, hidden ? 'Не вдалося приховати альбом' : 'Не вдалося показати альбом'))
+    }
+  }
+
+  /** Photos selected before their album was hidden would stay in the gallery as being worked on. */
+  const letGoOfHidden = (albums?: string[]) => {
+    const gone = hiddenFiles(files, albums)
+    setSelectedPaths(prev => prev.filter(path => !gone.has(path)))
+    setReveal(null)
+  }
+
   const handleLibraryFilter = (req: SearchRequest) => {
     setTab(0)
     handleSearch(req)
@@ -906,6 +942,15 @@ export default function App() {
           : currentFolder || (libraryRoots.length === 1 ? libraryRoots[0]
             : `Усі папки: ${libraryRoots.map(folderName).join(', ')}`)}
       </Typography>
+      {hiddenPaths.size > 0 && (
+        <Tooltip title="Фото з альбомів, прихованих на вкладці «Бібліотека»">
+          <Button size="small" color="inherit" startIcon={showHidden ? <VisibilityIcon /> : <VisibilityOffIcon />}
+            onClick={() => { if (showHidden) letGoOfHidden(settings.hiddenAlbums); setShowHidden(!showHidden) }}
+            sx={{ flexShrink: 0, py: 0, textTransform: 'none', color: 'text.secondary' }}>
+            {showHidden ? `Сховати ${hiddenPaths.size}` : `Приховано ${hiddenPaths.size} · Показати`}
+          </Button>
+        </Tooltip>
+      )}
       {canUpload && !isSearching && !secretFolder && (currentFolder || uploadRoots.length > 0) && (
         <Tooltip title={`Додати фото й відео з цього пристрою ${currentFolder ? 'в цю папку' : 'в папку бібліотеки'}`}>
           <Button size="small" startIcon={<AddPhotoAlternateIcon />}
@@ -1220,6 +1265,7 @@ export default function App() {
               <Box sx={{ display: tab === 1 ? 'block' : 'none', height: '100%' }}>
                 <LibraryPanel roots={libraryRoots} refreshKey={tagsVersion}
                   active={tab === 1} onFilter={handleLibraryFilter} onPeopleRenamed={handlePeopleRenamed}
+                  hiddenAlbums={settings.hiddenAlbums} onHideAlbum={canHideAlbums ? handleHideAlbum : undefined}
                   onOpenGroupRules={() => setRulesOpen(true)} />
               </Box>
 

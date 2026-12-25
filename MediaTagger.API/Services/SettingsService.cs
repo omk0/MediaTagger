@@ -45,21 +45,10 @@ public class SettingsService
     {
         var current = Get();
         string Map(string path) => StoredPath.MapFull(path, oldFull, newFull) ?? path;
-        var next = new AppSettings
-        {
-            DefaultFolder = Map(current.DefaultFolder),
-            RecentFolders = current.RecentFolders.Select(Map).ToList(),
-            LibraryFolders = current.LibraryFolders.Select(Map).ToList(),
-            VideoFaces = current.VideoFaces,
-            FaceThreads = current.FaceThreads,
-            FaceGpu = current.FaceGpu,
-            DefaultPhotographer = current.DefaultPhotographer,
-            CloseViewerOnOutsideClick = current.CloseViewerOnOutsideClick,
-            DoubleClickFullscreen = current.DoubleClickFullscreen,
-            CopyPhotoOnCtrlC = current.CopyPhotoOnCtrlC,
-            ThumbnailCacheGb = current.ThumbnailCacheGb,
-            BackupEveryDays = current.BackupEveryDays
-        };
+        var next = current.Copy();
+        next.DefaultFolder = Map(current.DefaultFolder);
+        next.RecentFolders = current.RecentFolders.Select(Map).ToList();
+        next.LibraryFolders = current.LibraryFolders.Select(Map).ToList();
         if (next.DefaultFolder == current.DefaultFolder
             && next.RecentFolders.SequenceEqual(current.RecentFolders)
             && next.LibraryFolders.SequenceEqual(current.LibraryFolders))
@@ -68,20 +57,45 @@ public class SettingsService
         return next;
     }
 
+    /// <summary>Hides an album from the gallery or shows it again; the answer is every hidden one.</summary>
+    public IReadOnlyList<string> HideAlbum(string album, bool hidden)
+    {
+        album = album.Trim();
+        return Store(current =>
+        {
+            var next = current.Copy();
+            next.HiddenAlbums = next.HiddenAlbums.Where(a => !a.Equals(album, StringComparison.OrdinalIgnoreCase)).ToList();
+            if (hidden) next.HiddenAlbums.Add(album);
+            return next;
+        }).HiddenAlbums;
+    }
+
+    /// <summary>Saves what a window sent, except what has a route of its own.</summary>
+    public void SaveFromClient(AppSettings settings) => Store(current =>
+    {
+        settings.HiddenAlbums = current.HiddenAlbums;
+        return settings;
+    });
+
     /// <summary>Where the settings file lives; other user files sit beside it.</summary>
     public string Folder => Path.GetDirectoryName(Path.GetFullPath(_path)) ?? ".";
 
-    public void Save(AppSettings settings)
+    public void Save(AppSettings settings) => Store(_ => settings);
+
+    /// <summary>Works the new settings out from the current ones with nobody else saving in between.</summary>
+    private AppSettings Store(Func<AppSettings, AppSettings> change)
     {
-        AppSettings before;
+        AppSettings before, settings;
         lock (_gate)
         {
             before = _current ??= Load();
+            settings = change(before);
             Directory.CreateDirectory(Path.GetDirectoryName(_path)!);
             AtomicFile.WriteAllText(_path, JsonSerializer.Serialize(settings, JsonOpts));
             _current = settings;
         }
         Changed?.Invoke(before, settings);
+        return settings;
     }
 
     private AppSettings Load()

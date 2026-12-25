@@ -89,6 +89,7 @@ public sealed partial class LegacyViewer
 
     private readonly FileSystemService _files;
     private readonly LibraryScope _scope;
+    private readonly SettingsService _settings;
     private readonly ThumbnailService _thumbnails;
     private readonly PictureSizeReader _sizes;
     private readonly TagsService _tags;
@@ -103,12 +104,13 @@ public sealed partial class LegacyViewer
     private readonly string _secret = Convert.ToHexString(RandomNumberGenerator.GetBytes(16));
     private readonly ILogger<LegacyViewer> _logger;
 
-    public LegacyViewer(FileSystemService files, LibraryScope scope, ThumbnailService thumbnails,
+    public LegacyViewer(FileSystemService files, LibraryScope scope, SettingsService settings, ThumbnailService thumbnails,
         PictureSizeReader sizes, TagsService tags, FaceRecognitionService faces, FaceStore faceStore, PlaceSuggestionService places,
         MediaRename rename, MediaTrash trash, OldDeviceVideo video, MediaUpload upload, ILogger<LegacyViewer> logger)
     {
         _files = files;
         _scope = scope;
+        _settings = settings;
         _thumbnails = thumbnails;
         _sizes = sizes;
         _tags = tags;
@@ -236,7 +238,7 @@ public sealed partial class LegacyViewer
         var listing = Listing.From(ctx.Request.Query);
         if (listing.Folder != null && !IsLibraryFolder(listing.Folder)) { await NotFound(ctx); return; }
 
-        var files = Files(listing);
+        var files = Files(listing, out var hidden);
         var pages = Math.Max(1, (files.Count + PageSize - 1) / PageSize);
         var number = Math.Clamp(Number(ctx.Request.Query["page"]), 1, pages);
         var shown = files.Skip((number - 1) * PageSize).Take(PageSize).ToList();
@@ -287,8 +289,9 @@ public sealed partial class LegacyViewer
         {
             // The line Photos ends an album with.
             var videos = files.Count(f => f.Type == "video");
-            blocks.Append($"<p class=\"count\">{files.Count - videos} фото, {videos} відео</p>");
+            blocks.Append($"<p class=\"count\">{files.Count - videos} фото, {videos} відео{(hidden > 0 ? $", приховано: {hidden}" : "")}</p>");
         }
+        else if (hidden > 0) blocks.Append($"<p class=\"count\">Приховано: {hidden}. Ці фото є в бібліотеці, в альбомах</p>");
         else if (folders.Count == 0) blocks.Append("<p class=\"count\">Фото й відео тут немає</p>");
         // Its folders are in the left pane then, so this side would be empty.
         else blocks.Append("<p class=\"count aside\">Виберіть папку ліворуч</p>");
@@ -845,7 +848,9 @@ public sealed partial class LegacyViewer
         await Results.File(piece, "video/MP2T", enableRangeProcessing: true).ExecuteAsync(ctx);
     }
 
-    private List<MediaFile> Files(Listing listing)
+    private List<MediaFile> Files(Listing listing) => Files(listing, out _);
+
+    private List<MediaFile> Files(Listing listing, out int hidden)
     {
         var files = listing.By != null ? _files.Across(_scope.Roots()).Where(Keeps(listing)).ToList()
             : listing.Folder != null ? _files.GetMediaFiles(listing.Folder, listing.Deep)
@@ -855,6 +860,15 @@ public sealed partial class LegacyViewer
                 Query = listing.Query?.Trim(),
                 Favorite = listing.Favorites ? true : null
             });
+        // The same photos the gallery leaves out: a person, an album or a search shows them all.
+        hidden = 0;
+        if (listing is { By: null, Query: null, Favorites: false } && _settings.Get().HiddenAlbums is { Count: > 0 } albums)
+        {
+            var away = new HashSet<string>(albums, StringComparer.OrdinalIgnoreCase);
+            var all = files.Count;
+            files = files.Where(f => !f.Tags.Albums.Any(a => away.Contains(a.Trim()))).ToList();
+            hidden = all - files.Count;
+        }
         // The path settles photos of the same second, so the neighbours are the same on every page.
         return (listing.Oldest
             ? files.OrderBy(f => f.Date).ThenBy(f => f.FilePath, StoredPath.Comparer)

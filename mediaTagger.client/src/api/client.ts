@@ -238,6 +238,8 @@ export interface AppSettings {
   thumbnailCacheGb?: number
   /** Days between automatic tag copies; 0 is never. Absent means the server's default. */
   backupEveryDays?: number
+  /** Albums the gallery leaves out. Saving the settings does not change it, hideAlbum does. */
+  hiddenAlbums?: string[]
 }
 /** What the face scan runs on. */
 export interface FaceDeviceInfo {
@@ -640,5 +642,7 @@ export const settingsApi = {
   // Zips every tags file and the face database into the API's cache folder.
   backup: () => api.post<{ path: string; tagFiles: number; faces: boolean }>('/settings/backup'),
   thumbnailCache: () => api.get<{ bytes: number; files: number; limitBytes: number }>('/settings/thumbnail-cache'),
-  clearThumbnailCache: () => api.delete<number>('/settings/thumbnail-cache')
+  clearThumbnailCache: () => api.delete<number>('/settings/thumbnail-cache'),
+  // Answers with every hidden album. Needs the `hidden-albums` feature.
+  hideAlbum: (album: string, hidden: boolean) => api.put<string[]>('/settings/hidden-albums', { album, hidden })
 }

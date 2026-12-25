@@ -36,6 +36,7 @@ test('each negotiated feature has the route a 404 would hide', () => {
   assert.equal(featureForUrl('/secret/items'), FEATURES.secretFolders)
   assert.equal(featureForUrl('/media/rotate'), FEATURES.rotate)
   assert.equal(featureForUrl('/media/dates'), FEATURES.bulkDates)
+  assert.equal(featureForUrl('/settings/hidden-albums'), FEATURES.hiddenAlbums)
   // Reading and saving settings is older than the list and must stay unnegotiated.
   assert.equal(featureForUrl('/settings'), null)
   assert.equal(featureForUrl('/api/media/files'), null)

@@ -165,6 +165,19 @@ npm run dev
 
 ---
 
+## Приховані альбоми
+
+Чеки, скани чи знімки екрана можна зібрати в альбом і прибрати з галереї: на вкладці **Бібліотека → Альбоми** натисніть око на плитці альбому. Файли лишаються на місці, нічого не видаляється й не шифрується.
+
+- Фото прихованого альбому не показуються в **Усіх папках** і в окремих папках, навіть якщо вони є ще й в інших альбомах. Нові фото, додані в такий альбом, теж зникають з галереї, щойно з них знято вибір.
+- Над галереєю видно, скільки фото приховано; **Показати** повертає їх на екран до наступного запуску або доки не натиснути **Сховати**.
+- Сам альбом, пошук, улюблені, мапа, спогади, обличчя й дублікати показують ці фото, як і раніше.
+- Вибір зберігається на сервері, тож діє на всіх пристроях, зокрема на сторінках для старих браузерів.
+
+Щоб фото не міг відкрити ніхто без пароля, потрібна секретна папка.
+
+---
+
 ## Дата кількох фото
 
 Виберіть кілька фото чи відео (Ctrl або Shift) і натисніть **Змінити дату** в бічній панелі. Є три способи:
@@ -390,6 +403,7 @@ npm run build -- --win --dir
 | GET | `/api/places/suggestions?rootPath=...` | Підказки місць для фото з GPS без місця |
 | GET | `/api/places/nearby?rootPath=...&lat=&lng=` | Ймовірні місця для точки |
 | GET | `/api/places/nearest?rootPath=...&lat=&lng=` | До трьох найближчих відомих місць з відстанню, не далі 30 км. Потрібна можливість `places-nearest` |
+| PUT | `/api/settings/hidden-albums` | Приховати альбом з галереї (`{ album, hidden: true }`) або показати знову (`hidden: false`). Відповідь — усі приховані альбоми. `PUT /api/settings` цього списку не змінює. Потрібна можливість `hidden-albums` |
 | GET | `/health` | Сервер живий, чи потрібен ключ, і які можливості він пропонує |
 | POST | `/api/media/picture-sizes` | Ширина й висота (з урахуванням повороту) для файлів, які прийшли без них; до 1000 за раз. Потрібна можливість `picture-sizes` |
 | POST | `/api/media/rotate` | Повернути фото за годинниковою стрілкою (`{ filePaths, degrees }`, `degrees` — 90, 180 або 270) у самих файлах, без втрати якості. Відповідь: `rotated` — нові розмір, час зміни, ширина й висота; `failed` — файли, які не повернуто, з причиною (`missing`, `unsupported`, `secret`, `io`). Потрібна можливість `rotate` |
@@ -414,7 +428,7 @@ npm run build -- --win --dir
 
 ### Можливості API
 
-`GET /health` відповідає `{"ok":true,"auth":false,"features":["recaps","unnamed-faces","group-rules","group-rules-reapply","face-rejections","face-rescan","favorites","places-nearest","backup","thumbnail-cache","picture-sizes","duplicates","upload","remove-groups","secret-folders","rotate","bulk-dates"]}`. Поле `features` — список імен, які цей процес API вміє. Вікно бере лише перетин зі своїм списком і не викликає маршрут, якого в списку немає.
+`GET /health` відповідає `{"ok":true,"auth":false,"features":["recaps","unnamed-faces","group-rules","group-rules-reapply","face-rejections","face-rescan","favorites","places-nearest","backup","thumbnail-cache","picture-sizes","duplicates","upload","remove-groups","secret-folders","rotate","bulk-dates","hidden-albums"]}`. Поле `features` — список імен, які цей процес API вміє. Вікно бере лише перетин зі своїм списком і не викликає маршрут, якого в списку немає.
 
 Старіший API відповідає на `/health` без `features`. Тоді вікно вважає, що нових можливостей немає, і замість порожнього екрана чи прихованої помилки 404 пише, що сервер їх не підтримує і його треба оновити. Сервер не чекає підтвердження від вікна: він лише публікує те, що реалізовано.
 
@@ -439,6 +453,7 @@ npm run build -- --win --dir
 | `secret-folders` | Замок **Зробити секретною** в дереві папок і маршрути `/api/secret` |
 | `rotate` | Кнопки повороту фото в переглядачі, меню плитки й бічній панелі; `POST /api/media/rotate` |
 | `bulk-dates` | Кнопка **Змінити дату** в бічній панелі для кількох вибраних файлів і `PUT /api/media/dates` |
+| `hidden-albums` | Око на плитці альбому в бібліотеці, `hiddenAlbums` у налаштуваннях і `PUT /api/settings/hidden-albums` |
 
 ## Запуск одною командою
 
@@ -575,7 +590,7 @@ dotnet run
 
 У PowerShell та сама змінна: `$env:MediaTagger__ListenUrl = "http://0.0.0.0:5001"`.
 
-У консолі буде рядок `Access key:`. Той самий ключ лежить у `access-key.txt` у каталозі кешу. З ПК перевірте `https://<ip-nas>:5001/health` — відповідь `{"ok":true,"auth":true,"features":["recaps","unnamed-faces","group-rules","group-rules-reapply","face-rejections","face-rescan","favorites","places-nearest","backup","thumbnail-cache","picture-sizes","duplicates","upload","remove-groups","secret-folders","rotate","bulk-dates"]}`. Без поля `features` вікно вважає API старішим і не викликає нові маршрути. Браузер попередить про сертифікат; саме вікно програми приймає його саме.
+У консолі буде рядок `Access key:`. Той самий ключ лежить у `access-key.txt` у каталозі кешу. З ПК перевірте `https://<ip-nas>:5001/health` — відповідь `{"ok":true,"auth":true,"features":["recaps","unnamed-faces","group-rules","group-rules-reapply","face-rejections","face-rescan","favorites","places-nearest","backup","thumbnail-cache","picture-sizes","duplicates","upload","remove-groups","secret-folders","rotate","bulk-dates","hidden-albums"]}`. Без поля `features` вікно вважає API старішим і не викликає нові маршрути. Браузер попередить про сертифікат; саме вікно програми приймає його саме.
 
 ### ПК — вікно застосунку
 

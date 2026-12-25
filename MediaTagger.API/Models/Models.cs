@@ -26,6 +26,21 @@ public class AppSettings
     public int ThumbnailCacheGb { get; set; } = 10;
     /// <summary>How often the tags are zipped into the cache folder, in days; 0 turns the automatic copy off.</summary>
     public int BackupEveryDays { get; set; } = 7;
+    /// <summary>
+    /// Albums whose photos the gallery leaves out until it is asked for them; a search and the album
+    /// itself still show them. Only <c>PUT /api/settings/hidden-albums</c> changes it: a window
+    /// saving an older copy of the settings must not bring hidden photos back.
+    /// </summary>
+    public List<string> HiddenAlbums { get; set; } = new();
+
+    /// <summary>The same settings to change one of, so that the rest cannot be forgotten.</summary>
+    public AppSettings Copy() => (AppSettings)MemberwiseClone();
+}
+
+public class HideAlbumRequest
+{
+    public string Album { get; set; } = "";
+    public bool Hidden { get; set; } = true;
 }
 
 /// <summary>How much of a video face analysis looks at; each step costs more time per video.</summary>

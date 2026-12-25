@@ -49,10 +49,13 @@ public static class ApiFeatures
     /// <summary>Changing the date of several files at once: <c>PUT /api/media/dates</c>.</summary>
     public const string BulkDates = "bulk-dates";
 
+    /// <summary>Albums left out of the gallery: <c>PUT /api/settings/hidden-albums</c>, <c>hiddenAlbums</c> in the settings.</summary>
+    public const string HiddenAlbums = "hidden-albums";
+
     public static readonly string[] All =
     {
         Recaps, UnnamedFaces, GroupRules, GroupRulesReapply, FaceRejections, FaceRescan, Favorites,
         PlacesNearest, Backup, ThumbnailCache, PictureSizes, Duplicates, Upload, RemoveGroups, SecretFolders, Rotate,
-        BulkDates
+        BulkDates, HiddenAlbums
     };
 }
