@@ -256,6 +256,14 @@ async function createWindow() {
     if (!allowed) event.preventDefault()
   })
 
+  // The page takes the side buttons of a mouse by itself. The back and forward keys of a
+  // keyboard, and mice whose driver sends those instead, reach only the window.
+  mainWindow.on('app-command', (_event, command) => {
+    const history = mainWindow.webContents.navigationHistory
+    if (command === 'browser-backward') history.goBack()
+    if (command === 'browser-forward') history.goForward()
+  })
+
   try { await waitForApi() } catch {}
 
   mainWindow.loadURL(CLIENT_URL)

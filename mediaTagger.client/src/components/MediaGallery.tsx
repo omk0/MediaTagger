@@ -81,8 +81,13 @@ interface Props {
   onToggleFavorite?: (file: MediaFile) => void
   /** Opens the file's own folder with it in view; offered while the grid shows search results. */
   onShowInFolder?: (file: MediaFile) => void
-  /** Scroll to this file once it is listed and outline it for a moment. A new `at` asks again. */
-  reveal?: { path: string; at: number } | null
+  /**
+   * Scroll to this file once it is listed and outline it for a moment. A new `at` asks again.
+   * With an offset it is the place the user left, taken back to as it was and not pointed out.
+   */
+  reveal?: { path: string; at: number; offset?: number } | null
+  /** Kept up to date with the picture the gallery is scrolled to. */
+  anchor: React.MutableRefObject<GalleryAnchor | null>
   /** Shown over the sorting: where these photos are from. */
   header?: React.ReactNode
   /** The files are those of every library folder, not of one. */
@@ -273,7 +278,7 @@ export function MediaGallery({
   groups, orderedFiles, loading, recursive, onRecursiveChange,
   sortField, sortDir, groupBy, onSortField, onSortDir, onGroupBy,
   selectedPaths, onSelectionChange, onDoubleClick, onDelete, onRename, onMove, onRotate, onToggleFavorite,
-  onShowInFolder, reveal, header, library = false, under = false
+  onShowInFolder, reveal, anchor, header, library = false, under = false
 }: Props) {
   const { startNativeDrag, isElectron, revealInExplorer, openFile } = useElectron()
   const canDrag = !remoteHides('native-drag', apiIsLocal)
@@ -350,10 +355,9 @@ export function MediaGallery({
     paddingEnd: spacing.padding + spacing.end
   })
 
-  // What to keep in view while rows change under it: the picture at the top of the window,
+  // `anchor` is what to keep in view while rows change under it: the picture at the top of the window,
   // or the one just asked for. It stays the same one until the user scrolls, so a window
   // dragged narrower and back, or a mode tried and left, ends where it began.
-  const anchor = useRef<GalleryAnchor | null>(null)
   // Where the last placement put the scroller; the scroll event it causes is not the user's.
   const placedAt = useRef<number | null>(null)
   // A hidden tab has no scroll position to set. It is set when the tab is back.
@@ -422,10 +426,10 @@ export function MediaGallery({
     if (!row) return
     revealHandled.current = reveal.at
     // In the middle of the window, and held there while sizes come in around it.
-    anchor.current = { path: reveal.path, offset: Math.max(0, (scroller.clientHeight - above - row.height) / 2) }
+    anchor.current = { path: reveal.path, offset: reveal.offset ?? Math.max(0, (scroller.clientHeight - above - row.height) / 2) }
     place(rows)
     virtualizer.measure()
-    setRevealedPath(reveal.path)
+    if (reveal.offset === undefined) setRevealedPath(reveal.path)
   }, [reveal, rows, loading, scroller, width, above, virtualizer, place])
   useEffect(() => {
     if (!revealedPath) return

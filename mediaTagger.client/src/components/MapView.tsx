@@ -1,4 +1,4 @@
-import React, { useEffect, useState, useRef, useCallback } from 'react'
+import React, { useEffect, useMemo, useState, useRef, useCallback } from 'react'
 import { MapContainer, TileLayer, useMap } from 'react-leaflet'
 import { Box, Typography, CircularProgress, Paper } from '@mui/material'
 import L from 'leaflet'
@@ -11,6 +11,7 @@ import markerIcon from 'leaflet/dist/images/marker-icon.png'
 import markerShadow from 'leaflet/dist/images/marker-shadow.png'
 import { MediaFile, mediaApi, THUMB_SIZE_SMALL } from '../api/client'
 import { folderName } from '../utils/library'
+import { useViewerHistory } from '../hooks/useAppHistory'
 import { LightboxViewer } from './LightboxViewer'
 import { MapAutoResize } from './MapAutoResize'
 
@@ -210,6 +211,16 @@ export function MapView({ roots, refreshKey, active, onShowInApp, closeViewerOnO
       mapRef.current.setView(savedView.current.center, savedView.current.zoom, { animate: false })
     }
   }, [])
+
+  const viewed = useMemo(
+    () => lightboxFile && { file: lightboxFile, files: lightboxFiles, label: lightboxLabel },
+    [lightboxFile, lightboxFiles, lightboxLabel])
+  useViewerHistory('map', viewed, next => {
+    if (!next) { if (lightboxFile) handleLightboxClose(); return }
+    setLightboxFile(next.file)
+    setLightboxFiles(next.files)
+    setLightboxLabel(next.label)
+  })
 
   if (!folderPath) return (
     <Box sx={{ display: 'flex', alignItems: 'center', justifyContent: 'center', height: '100%' }}>

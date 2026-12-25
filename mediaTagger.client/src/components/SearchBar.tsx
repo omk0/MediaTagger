@@ -10,11 +10,14 @@ import FavoriteIcon from '@mui/icons-material/Favorite'
 import FavoriteBorderIcon from '@mui/icons-material/FavoriteBorder'
 import { SearchRequest } from '../api/client'
 import { FAVORITE_COLOR } from './FavoriteButton'
+import { Search } from '../utils/trail'
 import { TagsField } from './TagFields'
 import { GlassLens } from './GlassLens'
 import { useMacLayout } from '../hooks/useLook'
 
 interface Props {
+  /** The search on screen when the bar appears; it starts filled in with it. */
+  initial?: Search | null
   allTags: { people: string[]; groups: string[]; albums: string[] }
   roots: string[]
   onSearch: (req: SearchRequest | null) => void
@@ -22,15 +25,15 @@ interface Props {
   favorites?: boolean
 }
 
-export function SearchBar({ allTags, roots, onSearch, favorites = false }: Props) {
+export function SearchBar({ initial, allTags, roots, onSearch, favorites = false }: Props) {
   // In the toolbar of a Mac the field is glass itself; elsewhere it stands on some.
   const mac = useMacLayout()
-  const [query, setQuery] = useState('')
+  const [query, setQuery] = useState(initial?.query ?? '')
   const [filterAnchor, setFilterAnchor] = useState<null | HTMLElement>(null)
-  const [filterPeople, setFilterPeople] = useState<string[]>([])
-  const [filterAlbums, setFilterAlbums] = useState<string[]>([])
-  const [filterGroups, setFilterGroups] = useState<string[]>([])
-  const [onlyFavorites, setOnlyFavorites] = useState(false)
+  const [filterPeople, setFilterPeople] = useState<string[]>(initial?.people ?? [])
+  const [filterAlbums, setFilterAlbums] = useState<string[]>(initial?.albums ?? [])
+  const [filterGroups, setFilterGroups] = useState<string[]>(initial?.groups ?? [])
+  const [onlyFavorites, setOnlyFavorites] = useState(!!initial?.favorite)
   // Asked for only where the API would honour it; an older one would return everything.
   const favoritesOnly = favorites && onlyFavorites
 
