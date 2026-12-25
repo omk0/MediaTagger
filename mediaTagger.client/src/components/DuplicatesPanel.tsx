@@ -20,6 +20,7 @@ import {
 } from '../utils/duplicates'
 import { DeleteFilesDialog } from './DeleteFilesDialog'
 import { FAVORITE_COLOR } from './FavoriteButton'
+import { useViewerHistory } from '../hooks/useAppHistory'
 import { LightboxViewer } from './LightboxViewer'
 import { Thumbnail } from './Thumbnail'
 
@@ -263,6 +264,7 @@ export function DuplicatesPanel({
   const [mergeTags, setMergeTags] = useState(true)
   const [agreed, setAgreed] = useState(false)
   const [open, setOpen] = useState<{ files: MediaFile[]; file: MediaFile } | null>(null)
+  useViewerHistory('duplicates', open, setOpen)
   // An answer to an older question must not replace a newer one.
   const asked = useRef(0)
 

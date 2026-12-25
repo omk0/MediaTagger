@@ -82,6 +82,33 @@ public class SettingsTests
         }
         finally { File.Delete(path); }
     }
+
+    [Fact]
+    public void Only_its_own_route_changes_the_hidden_albums()
+    {
+        var path = Path.Combine(Path.GetTempPath(), "mt-settings-" + Guid.NewGuid().ToString("N") + ".json");
+        try
+        {
+            // A file from before the setting existed hides nothing.
+            File.WriteAllText(path, """{ "defaultFolder": "E:\\Photos", "recentFolders": [], "faceThreads": 3 }""");
+            var settings = Open(path);
+            Assert.Empty(settings.Get().HiddenAlbums);
+
+            settings.HideAlbum(" Чеки ", true);
+            Assert.Equal(new[] { "чеки", "Скани" }, settings.HideAlbum("чеки", true).Concat(settings.HideAlbum("Скани", true).Skip(1)));
+            Assert.Equal(3, settings.Get().FaceThreads);
+
+            // A window that read the settings earlier saves them without the albums.
+            settings.SaveFromClient(new AppSettings { DefaultFolder = "E:\\Photos", FaceThreads = 5 });
+            settings.RetargetPaths("E:\\Photos", "E:\\Pictures");
+            var reopened = Open(path).Get();
+            Assert.Equal(new[] { "чеки", "Скани" }, reopened.HiddenAlbums);
+            Assert.Equal((5, "E:\\Pictures"), (reopened.FaceThreads, reopened.DefaultFolder));
+
+            Assert.Equal(new[] { "Скани" }, settings.HideAlbum("ЧЕКИ", false));
+        }
+        finally { File.Delete(path); }
+    }
 }
 
 public class FacePlanTests

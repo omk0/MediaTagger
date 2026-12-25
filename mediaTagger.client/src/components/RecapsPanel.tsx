@@ -2,6 +2,7 @@ import { useEffect, useState } from 'react'
 import { Box, Button, Typography } from '@mui/material'
 import { mediaApi, MediaFile, RecapGroup, RecapItem, FEATURES, FEATURE_UNSUPPORTED, THUMB_SIZE } from '../api/client'
 import { isFeatureUnsupported } from '../features'
+import { useViewerHistory } from '../hooks/useAppHistory'
 import { useFeature } from '../useFeature'
 import { Thumbnail } from './Thumbnail'
 import { LightboxViewer } from './LightboxViewer'
@@ -31,6 +32,7 @@ export function RecapsPanel({ roots, active, closeViewerOnOutsideClick, copyPhot
   const [failed, setFailed] = useState(false)
   const [attempt, setAttempt] = useState(0)
   const [open, setOpen] = useState<{ files: MediaFile[]; file: MediaFile } | null>(null)
+  useViewerHistory('recaps', open, setOpen)
   const recaps = useFeature(FEATURES.recaps)
 
   useEffect(() => {

@@ -1,6 +1,6 @@
 import React, { useEffect, useRef, useState } from 'react'
 import {
-  Box, Typography, Card, Button, Checkbox, TextField,
+  Box, Typography, Card, Button, Checkbox, IconButton, TextField,
   Tabs, Tab, Skeleton, Tooltip,
   Dialog, DialogTitle, DialogContent, DialogActions
 } from '@mui/material'
@@ -9,6 +9,8 @@ import PhotoAlbumIcon from '@mui/icons-material/PhotoAlbum'
 import LocationOnIcon from '@mui/icons-material/LocationOn'
 import GroupsIcon from '@mui/icons-material/Groups'
 import RuleIcon from '@mui/icons-material/Rule'
+import VisibilityIcon from '@mui/icons-material/Visibility'
+import VisibilityOffIcon from '@mui/icons-material/VisibilityOff'
 import FavoriteIcon from '@mui/icons-material/Favorite'
 import {
   mediaApi, facesApi, LibraryStats, SearchRequest, FaceSuggestion, FavoritesStat, THUMB_SIZE, FEATURES
@@ -16,6 +18,7 @@ import {
 import { Thumbnail } from './Thumbnail'
 import { FaceAvatar } from './FaceAvatar'
 import { FAVORITE_COLOR } from './FavoriteButton'
+import { isHiddenAlbum } from '../utils/hiddenAlbums'
 import { useFeature } from '../useFeature'
 
 // Fixed-size squares: covers keep their shape whatever the panel width, and a wide
@@ -37,9 +40,13 @@ interface Props {
   /** Photo tags and confirmed faces were just rewritten to this name. */
   onPeopleRenamed: (from: string[], to: string) => void
   onOpenGroupRules: () => void
+  /** Albums whose photos the gallery leaves out. */
+  hiddenAlbums?: string[]
+  /** Left out where the API cannot keep the choice. */
+  onHideAlbum?: (album: string, hidden: boolean) => void
 }
 
-export function LibraryPanel({ roots, refreshKey, active, onFilter, onPeopleRenamed, onOpenGroupRules }: Props) {
+export function LibraryPanel({ roots, refreshKey, active, onFilter, onPeopleRenamed, onOpenGroupRules, hiddenAlbums, onHideAlbum }: Props) {
   const [stats, setStats] = useState<LibraryStats | null>(null)
   // A recent face per person (lower-cased name), once the face model has one; until
   // then, or for someone it does not know, the tile shows their latest photo.
@@ -195,8 +202,19 @@ export function LibraryPanel({ roots, refreshKey, active, onFilter, onPeopleRena
               <FavoritesTile stat={favorites}
                 onOpen={() => onFilter({ favorite: true, rootPath: roots[0], rootPaths: roots })} />
             )}
-            {current.items.map((item) => (
-              <Tooltip key={item.name} title={`Показати всі (${item.count})`}>
+            {current.items.map((item) => {
+              const canHide = current.filterKey === 'albums' && !!onHideAlbum
+              const hidden = canHide && isHiddenAlbum(item.name, hiddenAlbums)
+              return (
+              // The button lies beside the card, not in it, so only one of the two tooltips shows.
+              <Box key={item.name} sx={{
+                position: 'relative', width: TILE_SIZE, height: TILE_SIZE,
+                // Shown on hover, and always where there is nothing to hover with.
+                '& .mt-hide': { opacity: hidden ? 1 : 0, transition: 'opacity 0.15s' },
+                '&:hover .mt-hide, & .mt-hide:focus-visible': { opacity: 1 },
+                '@media (hover: none)': { '& .mt-hide': { opacity: 1 } }
+              }}>
+              <Tooltip title={`Показати всі (${item.count})`}>
                 <Card
                   onClick={() => handleItemClick(item.name)}
                   sx={{
@@ -248,12 +266,27 @@ export function LibraryPanel({ roots, refreshKey, active, onFilter, onPeopleRena
                       {item.name}
                     </Typography>
                     <Typography variant="caption" sx={{ color: 'rgba(255,255,255,0.7)' }}>
-                      {item.count} фото
+                      {item.count} фото{hidden && ' · не в галереї'}
                     </Typography>
                   </Box>
                 </Card>
               </Tooltip>
-            ))}
+              {canHide && (
+                <Tooltip title={hidden ? 'Показувати ці фото в галереї' : 'Приховати ці фото з галереї'}>
+                  <IconButton className="mt-hide" size="small" aria-pressed={hidden}
+                    aria-label={`Приховати з галереї: ${item.name}`}
+                    onClick={() => onHideAlbum!(item.name, !hidden)}
+                    sx={{
+                      position: 'absolute', top: 4, right: 4, p: 0.5, color: '#fff',
+                      bgcolor: 'rgba(0,0,0,0.55)', '&:hover': { bgcolor: 'rgba(0,0,0,0.75)' }
+                    }}>
+                    {hidden ? <VisibilityOffIcon fontSize="small" /> : <VisibilityIcon fontSize="small" />}
+                  </IconButton>
+                </Tooltip>
+              )}
+              </Box>
+              )
+            })}
           </Box>
         )}
       </Box>

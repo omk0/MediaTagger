@@ -26,6 +26,21 @@ public class AppSettings
     public int ThumbnailCacheGb { get; set; } = 10;
     /// <summary>How often the tags are zipped into the cache folder, in days; 0 turns the automatic copy off.</summary>
     public int BackupEveryDays { get; set; } = 7;
+    /// <summary>
+    /// Albums whose photos the gallery leaves out until it is asked for them; a search and the album
+    /// itself still show them. Only <c>PUT /api/settings/hidden-albums</c> changes it: a window
+    /// saving an older copy of the settings must not bring hidden photos back.
+    /// </summary>
+    public List<string> HiddenAlbums { get; set; } = new();
+
+    /// <summary>The same settings to change one of, so that the rest cannot be forgotten.</summary>
+    public AppSettings Copy() => (AppSettings)MemberwiseClone();
+}
+
+public class HideAlbumRequest
+{
+    public string Album { get; set; } = "";
+    public bool Hidden { get; set; } = true;
 }
 
 /// <summary>How much of a video face analysis looks at; each step costs more time per video.</summary>
@@ -210,6 +225,22 @@ public class RemoveGroupsRequest
 {
     public List<string> FilePaths { get; set; } = new();
     public List<string> Groups { get; set; } = new();
+}
+
+/// <summary>
+/// Sets when files were taken, each to its own date: a shifted series keeps its intervals.
+/// Nothing else on them changes.
+/// </summary>
+public class SetDatesRequest
+{
+    public List<FileDate> Files { get; set; } = new();
+}
+
+public class FileDate
+{
+    public string FilePath { get; set; } = "";
+    /// <summary>Null takes off a date set by hand, so the file goes by its own again.</summary>
+    public DateTime? Date { get; set; }
 }
 
 /// <summary>Marks files as favorites, or takes the mark off. Nothing else on them changes.</summary>

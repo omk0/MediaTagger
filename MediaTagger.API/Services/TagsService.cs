@@ -200,6 +200,45 @@ public class TagsService
     }
 
     /// <summary>
+    /// Sets the date of each file and touches nothing else on it; no date takes off the one set
+    /// by hand. Group rules are not run: they do not look at dates. A folder where every file
+    /// already had its date is not rewritten.
+    /// </summary>
+    public TagsWriteResult SetDates(IEnumerable<FileDate> files)
+    {
+        var result = new TagsWriteResult();
+
+        foreach (var folder in files.GroupBy(f => Path.GetDirectoryName(f.FilePath) ?? "", StoredPath.Comparer))
+        {
+            lock (_writeGate)
+            {
+                var tagsFile = ReadForWrite(folder.Key);
+                var changed = false;
+
+                foreach (var file in folder)
+                {
+                    result.Updated++;
+                    var fileName = Path.GetFileName(file.FilePath);
+                    if (!tagsFile.Files.TryGetValue(fileName, out var tags))
+                    {
+                        // A file with nothing recorded has no date to take off.
+                        if (file.Date == null) continue;
+                        tagsFile.Files[fileName] = tags = TakeRemoved(tagsFile, fileName) ?? new FileTags();
+                        changed = true;
+                    }
+                    if (tags.DateTaken == file.Date) continue;
+                    tags.DateTaken = file.Date;
+                    changed = true;
+                }
+
+                if (changed) WriteTagsFile(folder.Key, tagsFile);
+            }
+        }
+
+        return result;
+    }
+
+    /// <summary>
     /// Takes groups off files and touches nothing else on them; <c>Updated</c> counts the files that
     /// had any. Group rules are not run, so a group a rule gave stays off until the people or the
     /// place on that photo change. A folder where no file had them is not rewritten.

@@ -14,6 +14,8 @@ import PhotoLibraryIcon from '@mui/icons-material/PhotoLibrary'
 import PhotoLibraryOutlinedIcon from '@mui/icons-material/PhotoLibraryOutlined'
 import HistoryIcon from '@mui/icons-material/History'
 import PhotoAlbumIcon from '@mui/icons-material/PhotoAlbum'
+import VisibilityIcon from '@mui/icons-material/Visibility'
+import VisibilityOffIcon from '@mui/icons-material/VisibilityOff'
 import PhotoAlbumOutlinedIcon from '@mui/icons-material/PhotoAlbumOutlined'
 import FaceIcon from '@mui/icons-material/Face'
 import FaceOutlinedIcon from '@mui/icons-material/FaceOutlined'
@@ -38,6 +40,7 @@ import { LightboxViewer } from './components/LightboxViewer'
 import { DeleteFilesDialog } from './components/DeleteFilesDialog'
 import { RenameDialog, RenameTarget } from './components/RenameDialog'
 import { MoveDialog, MoveTarget, SortFolderDialog } from './components/MoveDialog'
+import { HistoryButtons } from './components/HistoryButtons'
 import { UploadDialog } from './components/UploadDialog'
 import { FacesPanel } from './components/FacesPanel'
 import { PlacesPanel } from './components/PlacesPanel'
@@ -51,7 +54,7 @@ import { ServerConnect } from './components/ServerConnect'
 import { GroupRulesDialog } from './components/GroupRulesDialog'
 import {
   mediaApi, settingsApi, facesApi, apiIsLocal, apiIsOpen, AppSettings, ScanProgress, RenameResponse,
-  MediaFile, FileTags, FolderNode, AllTagsResponse, SearchRequest, BulkTagsRequest, SortByDateResponse,
+  MediaFile, FileTags, FolderNode, AllTagsResponse, SearchRequest, BulkTagsRequest, FileDate, SortByDateResponse,
   checkServer, unlockServer, onAccessDenied, readAccessKey, FEATURES
 } from './api/client'
 import { remoteHides } from './remoteUi'
@@ -63,7 +66,13 @@ import {
 } from './utils/library'
 import { GroupChange, regroup } from './utils/tagWrites'
 import { TurnDegrees, canTurn, describeRotateFailures, turnedPatch } from './utils/rotate'
+import { hiddenFiles, NONE_HIDDEN } from './utils/hiddenAlbums'
 import { sortFiles, groupFiles, SortField, SortDir, GroupField } from './utils/mediaOrder'
+import { GalleryAnchor } from './utils/galleryLayout'
+import { Place, Search, TrailEntry, sameFiles } from './utils/trail'
+import {
+  forgetOpened, isCurrentStep, redirectFolders, usePlaceHistory, useViewerHistory
+} from './hooks/useAppHistory'
 import { useElectron } from './hooks/useElectron'
 import { useLook, useMacLayout } from './hooks/useLook'
 import { notePersonRenamed, noteTagsUsed } from './hooks/useTagOrder'
@@ -188,13 +197,15 @@ export default function App() {
   const [allTags, setAllTags] = useState<AllTagsResponse>({ people: [], groups: [], albums: [], places: [] })
   const [loadingFiles, setLoadingFiles] = useState(false)
   const [tab, setTab] = useState(0) // an index into VIEWS, or DUPLICATES_VIEW
-  const [isSearching, setIsSearching] = useState(false)
-  // The search on screen asks for favorites, so the count above the grid can say so.
-  const [searchFavorites, setSearchFavorites] = useState(false)
-  // Bumped to empty the search bar when the gallery leaves a search for a folder.
+  // What the gallery shows the results of, or null when it lists a folder.
+  const [search, setSearch] = useState<Search | null>(null)
+  const isSearching = search !== null
+  // Bumped when the gallery goes to a folder or another search, for the search bar to follow.
   const [searchBarKey, setSearchBarKey] = useState(0)
   // A file the gallery should scroll to and point out once it is listed.
-  const [reveal, setReveal] = useState<{ path: string; at: number } | null>(null)
+  const [reveal, setReveal] = useState<{ path: string; at: number; offset?: number } | null>(null)
+  // The picture the gallery is scrolled to.
+  const galleryAnchor = useRef<GalleryAnchor | null>(null)
   const [recentAnchor, setRecentAnchor] = useState<null | HTMLElement>(null)
   const [uploadAnchor, setUploadAnchor] = useState<null | HTMLElement>(null)
   const [settingsOpen, setSettingsOpen] = useState(false)
@@ -245,11 +256,15 @@ export default function App() {
   const canUngroup = useFeature(FEATURES.removeGroups) === true
   const secretFolders = useFeature(FEATURES.secretFolders) === true
   const canRotate = useFeature(FEATURES.rotate) === true
+  const canDate = useFeature(FEATURES.bulkDates) === true
+  const canHideAlbums = useFeature(FEATURES.hiddenAlbums) === true
+  // Photos of hidden albums are in the gallery for now, until the button over it or a restart.
+  const [showHidden, setShowHidden] = useState(false)
   const [makeSecret, setMakeSecret] = useState<FolderNode | null>(null)
   const [unlocking, setUnlocking] = useState<FolderNode | null>(null)
   // The one unlocked folder. Its key is nowhere else, so clearing this locks it.
   const [unlocked, setUnlocked] = useState<{ path: string; key: CryptoKey } | null>(null)
-  // Why the last favorite change did not stick.
+  // Why the last favorite change, or hiding an album, did not stick.
   const [favoriteError, setFavoriteError] = useState('')
   const [rotateError, setRotateError] = useState('')
   // People copied in a tags panel, to paste onto the next photos: beside the gallery or in the viewer.
@@ -292,9 +307,22 @@ export default function App() {
     () => (lightboxFile ? files.find(f => f.filePath === lightboxFile.filePath) ?? lightboxFile : null),
     [files, lightboxFile])
 
+  // Photos of hidden albums are left out of folders, not of what was searched for.
+  const hiddenPaths = useMemo(
+    () => (isSearching ? NONE_HIDDEN : hiddenFiles(files, settings.hiddenAlbums)),
+    [files, settings.hiddenAlbums, isSearching])
+  // One being worked on stays until it is let go: Delete must not take photos nobody sees, and
+  // the one just put into such an album would vanish from under its open panel or viewer.
+  const inUse = [...selectedPaths, lightboxFile?.filePath, reveal && reveal.offset === undefined ? reveal.path : undefined]
+    .filter((path): path is string => !!path && hiddenPaths.has(path)).join('\n')
+  const inGallery = useMemo(() => {
+    if (showHidden || !hiddenPaths.size) return files
+    const kept = new Set(inUse.split('\n'))
+    return files.filter(f => !hiddenPaths.has(f.filePath) || kept.has(f.filePath))
+  }, [files, hiddenPaths, showHidden, inUse])
   // The order on screen. It lives here rather than in the gallery because the
   // lightbox has to step through photos in the same order the grid shows them.
-  const sorted = useMemo(() => sortFiles(files, sortField, sortDir), [files, sortField, sortDir])
+  const sorted = useMemo(() => sortFiles(inGallery, sortField, sortDir), [inGallery, sortField, sortDir])
   const groups = useMemo(() => groupFiles(sorted, groupBy), [sorted, groupBy])
   const orderedFiles = useMemo(
     () => (groupBy === 'none' ? sorted : groups.flatMap(g => g.files)),
@@ -425,6 +453,7 @@ export default function App() {
   const list = useCallback(async (read: () => Promise<MediaFile[]>) => {
     const turn = ++listing.current
     setLoadingFiles(true)
+    setReveal(null)
     try {
       const found = await read()
       if (turn === listing.current) setFiles(found)
@@ -443,7 +472,7 @@ export default function App() {
     folder: string,
     { withSubfolders = recursive, roots = libraryRoots }: { withSubfolders?: boolean; roots?: string[] } = {}
   ) => {
-    setIsSearching(false)
+    setSearch(null)
     setSelectedPaths([])
     await list(async () => {
       if (folder) return (await mediaApi.getFiles(folder, withSubfolders)).data
@@ -465,6 +494,7 @@ export default function App() {
   /** Shows the photos of the whole library, after its list of folders changed. */
   const openLibrary = useCallback(async (folders: string[]) => {
     setCurrentFolder('')
+    setSearch(null)
     const roots = await loadFolderTrees(folders)
     loadFiles('', { roots }).catch(() => {})
     loadAllTags(roots).catch(() => {})
@@ -483,11 +513,11 @@ export default function App() {
   const openFolder = async (path: string) => {
     const folder = normalizeFolder(path)
     if (!folder) return
-    setTab(0)
-    setSearchBarKey(k => k + 1)
     const updated = addToRecent(folder, settings)
     if (libraryRoots.some(root => isInside(folder, root))) {
       saveSettings(updated)
+      setTab(0)
+      setSearchBarKey(k => k + 1)
       setCurrentFolder(folder)
       loadFiles(folder).catch(() => {})
       return
@@ -496,6 +526,8 @@ export default function App() {
     // The API only serves folders that are in the library, so this one is saved before
     // anything is read from it.
     await saveSettings({ ...updated, libraryFolders: folders })
+    setTab(0)
+    setSearchBarKey(k => k + 1)
     await openLibrary(folders)
   }
 
@@ -507,6 +539,8 @@ export default function App() {
       // The server counts it as part of the library too.
       defaultFolder: folderKey(settings.defaultFolder) === folderKey(folder) ? '' : settings.defaultFolder
     })
+    // Steps to it lead to what is left.
+    redirectFolders(path => (folders.some(root => isInside(path, root)) ? path : ''))
     setSearchBarKey(k => k + 1)
     await openLibrary(folders)
   }
@@ -529,6 +563,7 @@ export default function App() {
   }
 
   const handleDeleted = (paths: string[], complete: boolean) => {
+    forgetOpened()
     const gone = new Set(paths)
     // The viewer moves on to the next picture, as if the deleted one were never there.
     if (lightboxFile && gone.has(lightboxFile.filePath)) {
@@ -557,6 +592,8 @@ export default function App() {
     setRenameTarget(null)
     const folders = uniqueFolders(result.settings.libraryFolders ?? [])
     const nextFolder = mapStoredPath(currentFolder, oldPath, to)
+    forgetOpened()
+    redirectFolders(folder => mapStoredPath(folder, oldPath, to))
     setCurrentFolder(nextFolder)
     const openMoved = lightboxFile != null && mapStoredPath(lightboxFile.filePath, oldPath, to) !== lightboxFile.filePath
     const openNow = openMoved && lightboxFile ? mapStoredPath(lightboxFile.filePath, oldPath, to) : ''
@@ -582,6 +619,7 @@ export default function App() {
   }
 
   const handleSorted = async (result: SortByDateResponse) => {
+    forgetOpened()
     setSettings(result.settings)
     setSortFolder(null)
     setLightboxFile(null)
@@ -611,6 +649,8 @@ export default function App() {
     const hidden = (item: string) => isInside(item, path)
     void window.electronAPI?.clearHttpCache?.()
     forgetPlaceSource(hidden)
+    forgetOpened()
+    redirectFolders(folder => (hidden(folder) ? secretPath : folder))
     setLightboxFile(null)
     setSelectedPaths([])
     setFiles(prev => prev.filter(f => !hidden(f.filePath)))
@@ -662,14 +702,40 @@ export default function App() {
 
   const handleSearch = async (req: SearchRequest | null) => {
     if (!req) { loadFiles(currentFolder).catch(() => {}); return }
-    setIsSearching(true)
-    setSearchFavorites(!!req.favorite)
+    // Asked of the library as it is now, also when it is an earlier search come back to.
+    const { rootPath: _root, rootPaths: _roots, ...asked } = req
+    setSearch(asked)
     await list(async () => {
       if (!libraryRoots.length) return []
       const res = await mediaApi.search({ ...req, rootPath: libraryRoots[0], rootPaths: libraryRoots })
       return mergeListings([res.data], libraryRoots)
     }).catch(() => {})
   }
+
+  // The photo open in the viewer, and the place under it, are steps of the history.
+  useViewerHistory('gallery', lightboxFile, file => { setLightboxFile(file); setLightboxFullscreen(false) })
+  const place = useMemo<Place>(() => ({ tab, folder: currentFolder, search }), [tab, currentFolder, search])
+  const restorePlace = async ({ id, place: asked, spot }: TrailEntry) => {
+    if (access !== 'ready') return
+    // A folder taken out of the library since is not served any more.
+    const folder = libraryFolders.some(root => isInside(asked.folder, root)) ? asked.folder : ''
+    if (folder !== asked.folder) redirectFolders(path => (path === asked.folder ? '' : path))
+    setTab(asked.tab === DUPLICATES_VIEW && !duplicates ? 0 : asked.tab)
+    setNavOpen(false)
+    if (sameFiles(place, { ...asked, folder })) return
+    setCurrentFolder(folder)
+    setSelectedPaths([])
+    setSearchBarKey(k => k + 1)
+    try {
+      if (asked.search) await handleSearch({ ...asked.search, rootPath: '' })
+      else await loadFiles(folder)
+    } catch {
+      return
+    }
+    if (spot && isCurrentStep(id)) setReveal({ ...spot, at: Date.now() })
+  }
+  // While files are being read the gallery stands nowhere, and what is known is of the step before.
+  usePlaceHistory(place, () => (loadingFiles ? undefined : galleryAnchor.current), entry => void restorePlace(entry))
 
   // Newly used tags go straight into the suggestion lists. Asking the server to
   // recount the whole library after every chip would say the same thing, later.
@@ -721,6 +787,15 @@ export default function App() {
       : f)))
     handleTagsSaved({ filePaths: [], people: [], groups: [], albums: [] }, change.added)
   }, [handleTagsSaved])
+
+  // With no date of its own in the tags a file goes by the one in its metadata, as the server lists it.
+  const handleDated = useCallback((dates: FileDate[]) => {
+    const byPath = new Map(dates.map(d => [d.filePath, d.date]))
+    setFiles(prev => prev.map(f => (byPath.has(f.filePath)
+      ? { ...f, tags: { ...f.tags, dateTaken: byPath.get(f.filePath) ?? f.exif?.dateTaken } }
+      : f)))
+    markTagsChanged()
+  }, [markTagsChanged])
 
   // A tag chip saved itself. Patch what is already loaded rather than reloading the
   // folder — loadFiles clears the selection, which would close the panel mid-edit.
@@ -787,6 +862,23 @@ export default function App() {
   const rotateOne = useCallback(
     (file: MediaFile, degrees: TurnDegrees) => handleRotate([file], degrees), [handleRotate])
 
+  const handleHideAlbum = async (album: string, hidden: boolean) => {
+    try {
+      const { data } = await settingsApi.hideAlbum(album, hidden)
+      setSettings(prev => ({ ...prev, hiddenAlbums: data }))
+      if (hidden) letGoOfHidden(data)
+    } catch (e) {
+      setFavoriteError(describeApiError(e, hidden ? 'Не вдалося приховати альбом' : 'Не вдалося показати альбом'))
+    }
+  }
+
+  /** Photos selected before their album was hidden would stay in the gallery as being worked on. */
+  const letGoOfHidden = (albums?: string[]) => {
+    const gone = hiddenFiles(files, albums)
+    setSelectedPaths(prev => prev.filter(path => !gone.has(path)))
+    setReveal(null)
+  }
+
   const handleLibraryFilter = (req: SearchRequest) => {
     setTab(0)
     handleSearch(req)
@@ -817,7 +909,7 @@ export default function App() {
     markTagsChanged()
   }, [markTagsChanged])
 
-  const searchBar = <SearchBar key={searchBarKey} allTags={allTags} roots={libraryRoots} onSearch={handleSearch}
+  const searchBar = <SearchBar key={searchBarKey} initial={search} allTags={allTags} roots={libraryRoots} onSearch={handleSearch}
     favorites={favorites} />
 
   // Icons share a phone's width evenly; a little wider, the tabs scroll rather than push
@@ -846,10 +938,19 @@ export default function App() {
     <Box className="mt-bar" sx={{ px: 2, pt: 1, display: 'flex', alignItems: 'center', gap: 1, flexShrink: 0 }}>
       <Typography variant="caption" color="text.secondary" sx={{ flex: 1, minWidth: 0, wordBreak: 'break-word' }}>
         {isSearching
-          ? `${searchFavorites ? 'Улюблені · ' : ''}Результати пошуку: ${files.length} файлів`
+          ? `${search.favorite ? 'Улюблені · ' : ''}Результати пошуку: ${files.length} файлів`
           : currentFolder || (libraryRoots.length === 1 ? libraryRoots[0]
             : `Усі папки: ${libraryRoots.map(folderName).join(', ')}`)}
       </Typography>
+      {hiddenPaths.size > 0 && (
+        <Tooltip title="Фото з альбомів, прихованих на вкладці «Бібліотека»">
+          <Button size="small" color="inherit" startIcon={showHidden ? <VisibilityIcon /> : <VisibilityOffIcon />}
+            onClick={() => { if (showHidden) letGoOfHidden(settings.hiddenAlbums); setShowHidden(!showHidden) }}
+            sx={{ flexShrink: 0, py: 0, textTransform: 'none', color: 'text.secondary' }}>
+            {showHidden ? `Сховати ${hiddenPaths.size}` : `Приховано ${hiddenPaths.size} · Показати`}
+          </Button>
+        </Tooltip>
+      )}
       {canUpload && !isSearching && !secretFolder && (currentFolder || uploadRoots.length > 0) && (
         <Tooltip title={`Додати фото й відео з цього пристрою ${currentFolder ? 'в цю папку' : 'в папку бібліотеки'}`}>
           <Button size="small" startIcon={<AddPhotoAlternateIcon />}
@@ -1073,6 +1174,8 @@ export default function App() {
                 <MenuIcon />
               </IconButton>
             )}
+            {/* A phone has a button or a swipe of its own for it, and no room here. */}
+            {!phone && <HistoryButtons />}
             {!ios && !listed && viewTabs}
             {(ios || listed) && <Typography className="mt-nav-title" component="h1">{viewTitle}</Typography>}
             {(mac || (listed && !phone)) && tab === 0 && searchBar}
@@ -1154,6 +1257,7 @@ export default function App() {
                   onShowInFolder={isSearching || !currentFolder ? handleShowInApp : undefined}
                   library={!currentFolder}
                   reveal={reveal}
+                  anchor={galleryAnchor}
                 />}
               </Box>
 
@@ -1161,6 +1265,7 @@ export default function App() {
               <Box sx={{ display: tab === 1 ? 'block' : 'none', height: '100%' }}>
                 <LibraryPanel roots={libraryRoots} refreshKey={tagsVersion}
                   active={tab === 1} onFilter={handleLibraryFilter} onPeopleRenamed={handlePeopleRenamed}
+                  hiddenAlbums={settings.hiddenAlbums} onHideAlbum={canHideAlbums ? handleHideAlbum : undefined}
                   onOpenGroupRules={() => setRulesOpen(true)} />
               </Box>
 
@@ -1225,6 +1330,7 @@ export default function App() {
               onView={setLightboxFile}
               onFavorite={favorites ? handleFavorite : undefined}
               onRegrouped={canUngroup ? handleRuleGroups : undefined}
+              onDated={canDate ? handleDated : undefined}
               copiedPeople={copiedPeople}
               onCopyPeople={setCopiedPeople}
             />
@@ -1317,6 +1423,7 @@ export default function App() {
           handleHidden(oldPath, result.path.replace(/[\\/][^\\/]+$/, ''))
         }}
         onMovedMany={(moved, done) => {
+          forgetOpened()
           if (done) setMoveTarget(null)
           const last = moved[moved.length - 1]
           if (last) setSettings(last.result.settings)

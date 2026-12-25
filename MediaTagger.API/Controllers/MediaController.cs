@@ -87,6 +87,15 @@ public class MediaController : ControllerBase
         return Ok(_tags.RemoveGroups(existing, request.Groups));
     }
 
+    /// <summary>Sets when files were taken, each to its own date; the rest of their tags stay as they are.</summary>
+    [HttpPut("dates")]
+    public ActionResult<TagsWriteResult> SetDates([FromBody] SetDatesRequest request)
+    {
+        var existing = request.Files.Where(f => System.IO.File.Exists(f.FilePath)).ToList();
+        if (existing.Count == 0) return BadRequest("None of the files exist");
+        return Ok(_tags.SetDates(existing));
+    }
+
     /// <summary>Marks files as favorites, or takes the mark off; the rest of their tags stay as they are.</summary>
     [HttpPut("favorite")]
     public ActionResult<TagsWriteResult> SetFavorite([FromBody] FavoriteRequest request)

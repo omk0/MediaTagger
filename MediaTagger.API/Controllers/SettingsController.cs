@@ -37,8 +37,16 @@ public class SettingsController : ControllerBase
     [HttpPut]
     public ActionResult Put([FromBody] AppSettings settings)
     {
-        _settings.Save(settings);
+        _settings.SaveFromClient(settings);
         return Ok();
+    }
+
+    /// <summary>Leaves an album's photos out of the gallery, or shows them again. Answers with every hidden album.</summary>
+    [HttpPut("hidden-albums")]
+    public ActionResult<IReadOnlyList<string>> HideAlbum([FromBody] HideAlbumRequest request)
+    {
+        if (string.IsNullOrWhiteSpace(request.Album)) return BadRequest("No album");
+        return Ok(_settings.HideAlbum(request.Album, request.Hidden));
     }
 
     /// <summary>Zips every tags file and the face database into the cache folder now.</summary>

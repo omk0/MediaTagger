@@ -21,6 +21,7 @@ public sealed class LegacyViewerTests : IAsyncLifetime
     private WebApplication _app = null!;
     private HttpClient _http = null!;
     private FaceStore _faces = null!;
+    private SettingsService _settings = null!;
     private OldDeviceVideo _video = null!;
     private readonly List<string> _deleted = new();
 
@@ -39,7 +40,7 @@ public sealed class LegacyViewerTests : IAsyncLifetime
         {
             ["MediaTagger:SettingsPath"] = Path.Combine(_world.Library, "..", "settings.json")
         }).Build();
-        var settings = new SettingsService(config, NullLogger<SettingsService>.Instance);
+        var settings = _settings = new SettingsService(config, NullLogger<SettingsService>.Instance);
         settings.Save(new AppSettings { LibraryFolders = { _world.Library } });
         var thumbnails = new ThumbnailService(NullLogger<ThumbnailService>.Instance, _world.Locator, config, settings);
 
@@ -49,7 +50,7 @@ public sealed class LegacyViewerTests : IAsyncLifetime
         _video = new OldDeviceVideo(thumbnails, _world.Locator, NullLogger<OldDeviceVideo>.Instance);
         var indexer = new FaceIndexer(_world.Files, _faces, new FaceAnalyzer(thumbnails, settings, NullLogger<FaceAnalyzer>.Instance),
             settings, NullLogger<FaceIndexer>.Instance);
-        builder.Services.AddSingleton(new LegacyViewer(_world.Files, new LibraryScope(settings), thumbnails,
+        builder.Services.AddSingleton(new LegacyViewer(_world.Files, new LibraryScope(settings), settings, thumbnails,
             new PictureSizeReader(_world.Exif, new ExifService(), thumbnails), _world.Tags,
             new FaceRecognitionService(_world.Files, _faces, indexer, _world.Tags), _faces,
             new PlaceSuggestionService(_world.Files, _world.Tags),
@@ -151,6 +152,30 @@ public sealed class LegacyViewerTests : IAsyncLifetime
             (await _http.GetAsync("/save?zip=1&p=" + Uri.EscapeDataString(Path.GetDirectoryName(_world.Library)!))).StatusCode);
         Assert.Equal(HttpStatusCode.NotFound,
             (await _http.GetAsync("/list?p=" + Uri.EscapeDataString(Path.GetDirectoryName(_world.Library)!))).StatusCode);
+    }
+
+    [Fact]
+    public async Task Photos_of_a_hidden_album_are_left_out_of_folders_but_not_of_the_album_or_a_search()
+    {
+        await SignIn(Key);
+        var receipt = Photo("a", "receipt.jpg", 40, 30);
+        Photo("a", "beach.jpg", 40, 30);
+        _world.Tags.UpdateFileTags(receipt, new FileTags { Albums = { "Чеки", "Літо" } });
+        _settings.HideAlbum("чеки", true);
+
+        var folder = "/list?p=" + Uri.EscapeDataString(Path.Combine(_world.Library, "a"));
+        foreach (var url in new[] { "/list", folder })
+        {
+            var html = await _http.GetStringAsync(url);
+            Assert.Contains("beach.jpg", html);
+            Assert.DoesNotContain("receipt.jpg", html);
+            Assert.Contains("1 фото, 0 відео, приховано: 1", html);
+        }
+        foreach (var url in new[] { "/list?by=album&name=" + Uri.EscapeDataString("Чеки"), "/list?q=receipt" })
+            Assert.Contains("receipt.jpg", await _http.GetStringAsync(url));
+
+        _settings.HideAlbum("Чеки", false);
+        Assert.Contains("receipt.jpg", await _http.GetStringAsync(folder));
     }
 
     [Fact]

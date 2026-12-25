@@ -25,6 +25,8 @@ public class ApiFeaturesTests
         Assert.Contains(ApiFeatures.RemoveGroups, ApiFeatures.All);
         Assert.Contains(ApiFeatures.SecretFolders, ApiFeatures.All);
         Assert.Contains(ApiFeatures.Rotate, ApiFeatures.All);
+        Assert.Contains(ApiFeatures.BulkDates, ApiFeatures.All);
+        Assert.Contains(ApiFeatures.HiddenAlbums, ApiFeatures.All);
         Assert.All(ApiFeatures.All, name => Assert.Matches("^[a-z0-9-]+$", name));
     }
 }

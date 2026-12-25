@@ -19,6 +19,7 @@ import {
   PersonSuggestions, BulkTagsRequest, MediaFile, FEATURES, FEATURE_UNSUPPORTED
 } from '../api/client'
 import { isFeatureUnsupported } from '../features'
+import { useViewerHistory } from '../hooks/useAppHistory'
 import { useFeature } from '../useFeature'
 import { FaceAvatar } from './FaceAvatar'
 import { FaceCard, faceFile, FACE_CARD_SIZE, CONFIDENT_SCORE } from './FaceCard'
@@ -247,6 +248,7 @@ export function FacesPanel({
   const [decided, setDecided] = useState<Set<number>>(new Set())
   const [applyingAll, setApplyingAll] = useState(false)
   const [openFile, setOpenFile] = useState<MediaFile | null>(null)
+  useViewerHistory('faces', openFile, setOpenFile)
   // Off until asked: the unnamed queue is a separate request and is not part of the suggestion load.
   const [nameUnknown, setNameUnknown] = useState(false)
   const [openFullscreen, setOpenFullscreen] = useState(false)
