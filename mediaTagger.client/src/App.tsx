@@ -204,6 +204,9 @@ export default function App() {
   const [searchBarKey, setSearchBarKey] = useState(0)
   // A file the gallery should scroll to and point out once it is listed.
   const [reveal, setReveal] = useState<{ path: string; at: number; offset?: number } | null>(null)
+  // Bumped to show the open folder in the tree again, also when its branch was closed since.
+  const [treeReveal, setTreeReveal] = useState(0)
+  const treeRef = useRef<HTMLElement>(null)
   // The picture the gallery is scrolled to.
   const galleryAnchor = useRef<GalleryAnchor | null>(null)
   const [recentAnchor, setRecentAnchor] = useState<null | HTMLElement>(null)
@@ -340,6 +343,17 @@ export default function App() {
     const node = currentFolder ? findFolder(Object.values(folderTrees), currentFolder) : undefined
     return node?.secret ? node : null
   }, [folderTrees, currentFolder])
+  // The tree opens its branch by itself; here the row is brought into view. Not with
+  // scrollIntoView, which on a phone would drag the closed drawer onto the screen.
+  useEffect(() => {
+    const tree = treeRef.current
+    const row = currentFolder && !isSearching ? tree?.querySelector('.mt-on') : null
+    if (!tree || !row) return
+    const pane = tree.getBoundingClientRect()
+    const { top, bottom } = row.getBoundingClientRect()
+    if (top < pane.top || bottom > pane.bottom) tree.scrollTop += (top + bottom - pane.top - pane.bottom) / 2
+  }, [currentFolder, isSearching, treeReveal])
+
   // Leaving the folder in any way locks it, and so does hiding the window.
   const secretOnScreen = tab === 0 && !isSearching ? secretFolder?.path : undefined
   const secretKey = unlocked && unlocked.path === secretOnScreen ? unlocked.key : null
@@ -687,6 +701,7 @@ export default function App() {
   const handleShowInApp = useCallback(async (file: MediaFile) => {
     const folder = file.filePath.replace(/[\/\\][^\/\\]+$/, '')
     setCurrentFolder(folder)
+    setTreeReveal(n => n + 1)
     setTab(0)
     setLightboxFile(null)
     // What is typed there describes the search being left, not the folder.
@@ -1121,7 +1136,7 @@ export default function App() {
             </Box>
           )}
 
-          <Box className={side && (tab !== 0 || isSearching) ? 'mt-tree mt-dim' : 'mt-tree'} sx={{ flex: 1, overflowY: 'auto', py: 0.5 }}>
+          <Box ref={treeRef} className={side && (tab !== 0 || isSearching) ? 'mt-tree mt-dim' : 'mt-tree'} sx={{ flex: 1, overflowY: 'auto', py: 0.5 }}>
             {libraryFolders.length > 0 && (
               // In the list of views the row «Галерея» above is lit for the same photos, so this one is only tinted.
               <Box className={side ? 'mt-dim' : undefined}>
@@ -1135,6 +1150,7 @@ export default function App() {
               return node ? (
                 <FolderTreeNode key={folderKey(folder)} node={node} selectedPath={isSearching ? '' : currentFolder}
                   startExpanded={libraryFolders.length === 1}
+                  revealed={treeReveal}
                   onSelect={handleSelectFolder}
                   onMakeSecret={secretFolders ? setMakeSecret : undefined}
                   onRename={n => setRenameTarget({ path: n.path, name: n.name, kind: 'folder' })}

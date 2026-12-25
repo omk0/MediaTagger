@@ -11,7 +11,7 @@ import CloseIcon from '@mui/icons-material/Close'
 import LockIcon from '@mui/icons-material/Lock'
 import LockOutlinedIcon from '@mui/icons-material/LockOutlined'
 import { FolderNode } from '../api/client'
-import { folderKey } from '../utils/library'
+import { folderKey, isInside } from '../utils/library'
 
 interface RowProps {
   name: string
@@ -117,13 +117,23 @@ interface Props {
   /** Absent when the API cannot encrypt folders. */
   onMakeSecret?: (node: FolderNode) => void
   startExpanded?: boolean
+  /** Changes when the chosen folder is to be shown again, though it is the same one. */
+  revealed?: number
   depth?: number
 }
 
 export function FolderTreeNode({
-  node, selectedPath, onSelect, onRename, onMove, onSort, onRemove, onMakeSecret, startExpanded = false, depth = 0
+  node, selectedPath, onSelect, onRename, onMove, onSort, onRemove, onMakeSecret, startExpanded = false, revealed = 0, depth = 0
 }: Props) {
-  const [expanded, setExpanded] = useState(startExpanded)
+  const chosen = !!selectedPath && folderKey(selectedPath) === folderKey(node.path)
+  // A folder opened from elsewhere is below this one. Opened once for it, so that the user can close it again.
+  const wanted = selectedPath && !chosen && isInside(selectedPath, node.path) ? `${folderKey(selectedPath)}|${revealed}` : ''
+  const [openedFor, setOpenedFor] = useState(wanted)
+  const [expanded, setExpanded] = useState(startExpanded || !!wanted)
+  if (wanted !== openedFor) {
+    setOpenedFor(wanted)
+    if (wanted) setExpanded(true)
+  }
   const hasChildren = node.children.length > 0
 
   return (
@@ -133,7 +143,7 @@ export function FolderTreeNode({
         title={node.path}
         icon={node.secret ? <LockIcon className="mt-lock" titleAccess="Секретна папка" /> : expanded && hasChildren ? <FolderOpenIcon /> : <FolderIcon />}
         depth={depth}
-        selected={!!selectedPath && folderKey(selectedPath) === folderKey(node.path)}
+        selected={chosen}
         expanded={hasChildren ? expanded : undefined}
         onToggle={() => setExpanded(!expanded)}
         onSelect={() => onSelect(node)}
@@ -156,6 +166,7 @@ export function FolderTreeNode({
               onMove={onMove}
               onSort={onSort}
               onMakeSecret={onMakeSecret}
+              revealed={revealed}
               depth={depth + 1}
             />
           ))}
