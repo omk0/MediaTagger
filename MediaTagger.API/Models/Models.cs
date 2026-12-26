@@ -22,6 +22,10 @@ public class AppSettings
     public bool DoubleClickFullscreen { get; set; } = true;
     /// <summary>Ctrl+C in the viewer puts the open photo on the clipboard.</summary>
     public bool CopyPhotoOnCtrlC { get; set; } = true;
+    /// <summary>An open folder is sorted and grouped apart from the gallery of all folders. Off sorts both alike.</summary>
+    public bool SeparateSorting { get; set; } = true;
+    /// <summary>The app starts with the newest photos in view, wherever the sorting by date puts them.</summary>
+    public bool OpenAtNewest { get; set; }
     /// <summary>How much disk the preview cache may use, in GB. The least recently shown previews go first.</summary>
     public int ThumbnailCacheGb { get; set; } = 10;
     /// <summary>How often the tags are zipped into the cache folder, in days; 0 turns the automatic copy off.</summary>

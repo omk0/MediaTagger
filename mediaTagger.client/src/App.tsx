@@ -67,13 +67,14 @@ import {
 import { GroupChange, regroup } from './utils/tagWrites'
 import { TurnDegrees, canTurn, describeRotateFailures, turnedPatch } from './utils/rotate'
 import { hiddenFiles, NONE_HIDDEN } from './utils/hiddenAlbums'
-import { sortFiles, groupFiles, SortField, SortDir, GroupField } from './utils/mediaOrder'
+import { sortFiles, groupFiles, newestAtEnd, GalleryOrder } from './utils/mediaOrder'
 import { GalleryAnchor } from './utils/galleryLayout'
 import { Place, Search, TrailEntry, sameFiles } from './utils/trail'
 import {
   forgetOpened, isCurrentStep, redirectFolders, usePlaceHistory, useViewerHistory
 } from './hooks/useAppHistory'
 import { useElectron } from './hooks/useElectron'
+import { useGalleryOrders } from './hooks/useGalleryOrders'
 import { useLook, useMacLayout } from './hooks/useLook'
 import { notePersonRenamed, noteTagsUsed } from './hooks/useTagOrder'
 import { browserBarColor, hasCaption, hasOutlineIcons, hasViewList, isApple } from './utils/look'
@@ -203,7 +204,9 @@ export default function App() {
   // Bumped when the gallery goes to a folder or another search, for the search bar to follow.
   const [searchBarKey, setSearchBarKey] = useState(0)
   // A file the gallery should scroll to and point out once it is listed.
-  const [reveal, setReveal] = useState<{ path: string; at: number; offset?: number } | null>(null)
+  const [reveal, setReveal] = useState<{ path: string; at: number; offset?: number; end?: boolean } | null>(null)
+  // The app has just started and is to show the newest photos once the library is listed.
+  const [startAtNewest, setStartAtNewest] = useState(false)
   // Bumped to show the open folder in the tree again, also when its branch was closed since.
   const [treeReveal, setTreeReveal] = useState(0)
   const treeRef = useRef<HTMLElement>(null)
@@ -238,10 +241,13 @@ export default function App() {
   // Browsing a folder includes everything below it unless the user says otherwise.
   const [recursive, setRecursive] = useState(true)
   const [scan, setScan] = useState<ScanProgress | null>(null)
-  const [sortField, setSortField] = useState<SortField>('dateTaken')
-  // Oldest first: a capture-date view reads as a timeline running forwards.
-  const [sortDir, setSortDir] = useState<SortDir>('asc')
-  const [groupBy, setGroupBy] = useState<GroupField>('date')
+  // The files listed are of one folder, not of the whole library or a search over it. Set with
+  // the listing, not taken from currentFolder: that one changes while the old files are still shown.
+  const [folderListed, setFolderListed] = useState(false)
+  const [orders, setOrder] = useGalleryOrders()
+  const orderOf = folderListed && settings.separateSorting !== false ? 'folder' : 'gallery'
+  const { sortField, sortDir, groupBy } = orders[orderOf]
+  const changeOrder = (patch: Partial<GalleryOrder>) => setOrder(orderOf, patch)
   // Bumped on every tag change so views built from tags — the library counts, the
   // map pins — know their data is stale and can refetch when next shown.
   const [tagsVersion, setTagsVersion] = useState(0)
@@ -316,7 +322,7 @@ export default function App() {
     [files, settings.hiddenAlbums, isSearching])
   // One being worked on stays until it is let go: Delete must not take photos nobody sees, and
   // the one just put into such an album would vanish from under its open panel or viewer.
-  const inUse = [...selectedPaths, lightboxFile?.filePath, reveal && reveal.offset === undefined ? reveal.path : undefined]
+  const inUse = [...selectedPaths, lightboxFile?.filePath, reveal && reveal.offset === undefined && !reveal.end ? reveal.path : undefined]
     .filter((path): path is string => !!path && hiddenPaths.has(path)).join('\n')
   const inGallery = useMemo(() => {
     if (showHidden || !hiddenPaths.size) return files
@@ -331,6 +337,15 @@ export default function App() {
     () => (groupBy === 'none' ? sorted : groups.flatMap(g => g.files)),
     [sorted, groups, groupBy]
   )
+  useEffect(() => {
+    if (!startAtNewest) return
+    // Another place was asked for before the library had loaded.
+    if (currentFolder || isSearching) { setStartAtNewest(false); return }
+    if (loadingFiles || !sorted.length) return
+    setStartAtNewest(false)
+    const newest = newestAtEnd(sorted, sortField, sortDir)
+    if (newest) setReveal({ path: newest.filePath, at: Date.now(), end: true })
+  }, [startAtNewest, currentFolder, isSearching, loadingFiles, sorted, sortField, sortDir])
   const libraryFolders = useMemo(() => settings.libraryFolders ?? [], [settings.libraryFolders])
   // The server turns down a request that names a folder it cannot find, so one drive left
   // unplugged would take the search, the map and the tags of all the others with it.
@@ -401,6 +416,7 @@ export default function App() {
       const next = { ...saved, libraryFolders: folders }
       if (folders.length && !saved.libraryFolders?.length) await saveSettings(next)
       else setSettings(next)
+      setStartAtNewest(!!saved.openAtNewest)
       await openLibrary(folders)
     }).catch(() => {})
   }, [access])
@@ -464,9 +480,10 @@ export default function App() {
   // The whole library takes longer to read than one folder. Whatever was asked for last is
   // what the gallery shows, even when an earlier answer comes after it.
   const listing = useRef(0)
-  const list = useCallback(async (read: () => Promise<MediaFile[]>) => {
+  const list = useCallback(async (ofFolder: boolean, read: () => Promise<MediaFile[]>) => {
     const turn = ++listing.current
     setLoadingFiles(true)
+    setFolderListed(ofFolder)
     setReveal(null)
     try {
       const found = await read()
@@ -488,7 +505,7 @@ export default function App() {
   ) => {
     setSearch(null)
     setSelectedPaths([])
-    await list(async () => {
+    await list(!!folder, async () => {
       if (folder) return (await mediaApi.getFiles(folder, withSubfolders)).data
       const places = withSubfolders ? outerFolders(roots) : roots
       const read = await Promise.allSettled(places.map(place => mediaApi.getFiles(place, withSubfolders)))
@@ -720,7 +737,7 @@ export default function App() {
     // Asked of the library as it is now, also when it is an earlier search come back to.
     const { rootPath: _root, rootPaths: _roots, ...asked } = req
     setSearch(asked)
-    await list(async () => {
+    await list(false, async () => {
       if (!libraryRoots.length) return []
       const res = await mediaApi.search({ ...req, rootPath: libraryRoots[0], rootPaths: libraryRoots })
       return mergeListings([res.data], libraryRoots)
@@ -1257,7 +1274,9 @@ export default function App() {
                   groups={groups} orderedFiles={orderedFiles} loading={loadingFiles}
                   recursive={recursive} onRecursiveChange={handleRecursiveChange}
                   sortField={sortField} sortDir={sortDir} groupBy={groupBy}
-                  onSortField={setSortField} onSortDir={setSortDir} onGroupBy={setGroupBy}
+                  onSortField={value => changeOrder({ sortField: value })}
+                  onSortDir={value => changeOrder({ sortDir: value })}
+                  onGroupBy={value => changeOrder({ groupBy: value })}
                   selectedPaths={selectedPaths}
                   onSelectionChange={setSelectedPaths}
                   onDoubleClick={file => {

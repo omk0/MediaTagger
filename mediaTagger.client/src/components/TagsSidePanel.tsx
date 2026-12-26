@@ -600,15 +600,6 @@ export function TagsSidePanel({
               helperText="Заповніть, щоб перезаписати фотографа в усіх вибраних"
               options={allTags.people} text={bulkPhotographer} onText={setBulkPhotographer} />
 
-            <TagsField kind="groups" label="Компанії" placeholder="Сім'я, Друзі..." chipColor="secondary"
-              options={allTags.groups} value={bulkGroups} onChange={setBulkGroups} />
-            {onRegrouped && (
-              <BulkGroups selection={selection} disabled={saving} onRemove={group => { void changeGroup(group, false) }} />
-            )}
-
-            <TagsField kind="albums" label="Альбоми" placeholder="Літо 2023..." chipColor="info"
-              options={allTags.albums} value={bulkAlbums} onChange={setBulkAlbums} />
-
             <TagTextField kind="places" label="Місце" placeholder="Київ, Хрещатик"
               helperText="Заповніть, щоб перезаписати місце в усіх вибраних"
               options={allTags.places} text={bulkPlace} onText={setBulkPlace} />
@@ -619,6 +610,15 @@ export function TagsSidePanel({
               wanted={!bulkPlace.trim() && selection.every(f => !f.tags.place.trim() && lacksCoordinates(f))}
               onPick={setBulkPlace}
             />
+
+            <TagsField kind="groups" label="Компанії" placeholder="Сім'я, Друзі..." chipColor="secondary"
+              options={allTags.groups} value={bulkGroups} onChange={setBulkGroups} />
+            {onRegrouped && (
+              <BulkGroups selection={selection} disabled={saving} onRemove={group => { void changeGroup(group, false) }} />
+            )}
+
+            <TagsField kind="albums" label="Альбоми" placeholder="Літо 2023..." chipColor="info"
+              options={allTags.albums} value={bulkAlbums} onChange={setBulkAlbums} />
           </Box>
 
           <Divider />

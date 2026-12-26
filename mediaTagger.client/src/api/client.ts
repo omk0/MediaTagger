@@ -234,6 +234,10 @@ export interface AppSettings {
   doubleClickFullscreen?: boolean
   /** Ctrl+C in the viewer copies the open photo. Absent means on. */
   copyPhotoOnCtrlC?: boolean
+  /** An open folder is sorted and grouped apart from the gallery of all folders. Absent means on. */
+  separateSorting?: boolean
+  /** The app starts with the newest photos in view when they are not first in the list. */
+  openAtNewest?: boolean
   /** Disk the preview cache may use, in GB; absent means the server's default. */
   thumbnailCacheGb?: number
   /** Days between automatic tag copies; 0 is never. Absent means the server's default. */
