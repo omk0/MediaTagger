@@ -84,6 +84,46 @@ public class SettingsTests
     }
 
     [Fact]
+    public void Folders_are_sorted_apart_from_the_gallery_until_turned_off()
+    {
+        var path = Path.Combine(Path.GetTempPath(), "mt-settings-" + Guid.NewGuid().ToString("N") + ".json");
+        try
+        {
+            File.WriteAllText(path, """{ "defaultFolder": "E:\\Photos", "recentFolders": [] }""");
+            var settings = Open(path);
+            Assert.True(settings.Get().SeparateSorting);
+
+            var updated = settings.Get();
+            updated.SeparateSorting = false;
+            settings.Save(updated);
+
+            Assert.Contains("\"separateSorting\": false", File.ReadAllText(path));
+            Assert.False(Open(path).Get().SeparateSorting);
+        }
+        finally { File.Delete(path); }
+    }
+
+    [Fact]
+    public void Starting_at_the_newest_photos_is_off_until_turned_on()
+    {
+        var path = Path.Combine(Path.GetTempPath(), "mt-settings-" + Guid.NewGuid().ToString("N") + ".json");
+        try
+        {
+            File.WriteAllText(path, """{ "defaultFolder": "E:\\Photos", "recentFolders": [] }""");
+            var settings = Open(path);
+            Assert.False(settings.Get().OpenAtNewest);
+
+            var updated = settings.Get();
+            updated.OpenAtNewest = true;
+            settings.Save(updated);
+
+            Assert.Contains("\"openAtNewest\": true", File.ReadAllText(path));
+            Assert.True(Open(path).Get().OpenAtNewest);
+        }
+        finally { File.Delete(path); }
+    }
+
+    [Fact]
     public void Only_its_own_route_changes_the_hidden_albums()
     {
         var path = Path.Combine(Path.GetTempPath(), "mt-settings-" + Guid.NewGuid().ToString("N") + ".json");

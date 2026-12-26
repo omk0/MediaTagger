@@ -1,7 +1,7 @@
 import test from 'node:test'
 import assert from 'node:assert/strict'
 import type { MediaFile } from '../api/client'
-import { captureDateMs, fallbackDate, groupFiles, pathsToDrag, sortFiles } from './mediaOrder.ts'
+import { DEFAULT_ORDER, captureDateMs, fallbackDate, groupFiles, newestAtEnd, parseOrders, pathsToDrag, sortFiles } from './mediaOrder.ts'
 
 function file(name: string, modified: string, dateTaken?: string, exifDate?: string, nameDate?: string): MediaFile {
   return {
@@ -62,4 +62,36 @@ test('dragging a file outside the selection takes only that file', () => {
   const files = ['a.jpg', 'b.jpg', 'c.jpg'].map(name => file(name, ''))
   assert.deepEqual(pathsToDrag('C:/p/b.jpg', new Set(['C:/p/a.jpg', 'C:/p/c.jpg']), files), ['C:/p/b.jpg'])
   assert.deepEqual(pathsToDrag('C:/p/b.jpg', new Set(), files), ['C:/p/b.jpg'])
+})
+
+test('the newest photo is looked for at the end only when the dates run up to it', () => {
+  const files = [
+    file('b.jpg', '2024-05-01T00:00:00', '2019-01-01T09:00:00'),
+    file('a.jpg', '2022-01-01T00:00:00', '2023-01-01T09:00:00'),
+    file('undated.jpg', '')
+  ]
+  const newest = (field: 'name' | 'modified' | 'dateTaken' | 'size', dir: 'asc' | 'desc') =>
+    newestAtEnd(sortFiles(files, field, dir), field, dir)?.fileName ?? null
+  assert.equal(newest('dateTaken', 'asc'), 'a.jpg')
+  assert.equal(newestAtEnd(sortFiles(files.slice(0, 2), 'modified', 'asc'), 'modified', 'asc')?.fileName, 'b.jpg')
+  for (const field of ['dateTaken', 'modified', 'name', 'size'] as const) assert.equal(newest(field, 'desc'), null)
+  assert.equal(newest('name', 'asc'), null)
+  assert.equal(newest('size', 'asc'), null)
+  assert.equal(newestAtEnd([], 'dateTaken', 'asc'), null)
+})
+
+test('the orders of the gallery and of folders survive being stored', () => {
+  const orders = {
+    gallery: { sortField: 'size', sortDir: 'desc', groupBy: 'none' },
+    folder: { sortField: 'name', sortDir: 'asc', groupBy: 'folder' }
+  }
+  assert.deepEqual(parseOrders(JSON.stringify(orders)), orders)
+})
+
+test('a broken or partly unknown record of orders falls back to the defaults', () => {
+  const initial = { gallery: DEFAULT_ORDER, folder: DEFAULT_ORDER }
+  for (const broken of [null, '', '{', 'null', '[]', '5', '{"gallery":null,"folder":"name"}'])
+    assert.deepEqual(parseOrders(broken), initial)
+  assert.deepEqual(parseOrders('{"gallery":{"sortField":"colour","sortDir":"desc"}}'),
+    { gallery: { ...DEFAULT_ORDER, sortDir: 'desc' }, folder: DEFAULT_ORDER })
 })

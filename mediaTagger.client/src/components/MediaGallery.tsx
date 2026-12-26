@@ -84,8 +84,9 @@ interface Props {
   /**
    * Scroll to this file once it is listed and outline it for a moment. A new `at` asks again.
    * With an offset it is the place the user left, taken back to as it was and not pointed out.
+   * With `end` its row goes to the bottom of the window, with what is before it in view.
    */
-  reveal?: { path: string; at: number; offset?: number } | null
+  reveal?: { path: string; at: number; offset?: number; end?: boolean } | null
   /** Kept up to date with the picture the gallery is scrolled to. */
   anchor: React.MutableRefObject<GalleryAnchor | null>
   /** Shown over the sorting: where these photos are from. */
@@ -363,12 +364,24 @@ export function MediaGallery({
   // A hidden tab has no scroll position to set. It is set when the tab is back.
   const placeLater = useRef(false)
 
+  // The picture held at the bottom edge rather than where its row starts. The bars above may
+  // still wrap, and the rows change height, after the app has opened at the newest photos.
+  const heldAtBottom = useRef<string | null>(null)
+
   const currentAbove = useRef(above)
   currentAbove.current = above
+  const currentSpacing = useRef(spacing)
+  currentSpacing.current = spacing
 
   const place = useCallback((rows: GalleryRow[]) => {
     if (!scroller || !anchor.current) return
     if (scroller.clientHeight === 0) { placeLater.current = true; return }
+    const held = heldAtBottom.current ? rows[rowOf(rows, heldAtBottom.current)] : undefined
+    if (heldAtBottom.current && held) {
+      const { padding, end } = currentSpacing.current
+      const offset = scroller.clientHeight - currentAbove.current - held.size - padding - end
+      anchor.current = { path: heldAtBottom.current, offset: Math.max(0, offset) }
+    }
     const target = scrollTopFor(rows, anchor.current, currentAbove.current)
     if (target === null) return
     scroller.scrollTop = target
@@ -382,16 +395,18 @@ export function MediaGallery({
   currentRows.current = rows
   useEffect(() => {
     if (!scroller) return
+    heldAtBottom.current = null
     anchor.current = anchorAt(currentRows.current, scroller.scrollTop, currentAbove.current)
     const onScroll = () => {
       if (scroller.clientHeight === 0) return
       if (placedAt.current !== null && Math.abs(scroller.scrollTop - placedAt.current) <= 1) return
       placedAt.current = null
+      heldAtBottom.current = null
       anchor.current = anchorAt(currentRows.current, scroller.scrollTop, currentAbove.current)
     }
     scroller.addEventListener('scroll', onScroll, { passive: true })
     const observer = new ResizeObserver(() => {
-      if (!placeLater.current || scroller.clientHeight === 0) return
+      if ((!placeLater.current && !heldAtBottom.current) || scroller.clientHeight === 0) return
       placeLater.current = false
       place(currentRows.current)
     })
@@ -407,6 +422,7 @@ export function MediaGallery({
     if (laidOutGroups.current === groups) place(rows)
     else if (scroller && scroller.clientHeight > 0) {
       placedAt.current = null
+      heldAtBottom.current = null
       anchor.current = anchorAt(rows, scroller.scrollTop, currentAbove.current)
     }
     laidOutGroups.current = groups
@@ -425,11 +441,12 @@ export function MediaGallery({
     const row = rows[rowOf(rows, reveal.path)]
     if (!row) return
     revealHandled.current = reveal.at
-    // In the middle of the window, and held there while sizes come in around it.
+    // In the middle of the window, or at its bottom, and held there while sizes come in around it.
+    heldAtBottom.current = reveal.end ? reveal.path : null
     anchor.current = { path: reveal.path, offset: reveal.offset ?? Math.max(0, (scroller.clientHeight - above - row.height) / 2) }
     place(rows)
     virtualizer.measure()
-    if (reveal.offset === undefined) setRevealedPath(reveal.path)
+    if (reveal.offset === undefined && !reveal.end) setRevealedPath(reveal.path)
   }, [reveal, rows, loading, scroller, width, above, virtualizer, place])
   useEffect(() => {
     if (!revealedPath) return

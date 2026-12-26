@@ -1,8 +1,38 @@
 import type { MediaFile } from '../api/client'
 
-export type SortField = 'name' | 'modified' | 'dateTaken' | 'size'
-export type SortDir = 'asc' | 'desc'
-export type GroupField = 'none' | 'date' | 'folder'
+const SORT_FIELDS = ['name', 'modified', 'dateTaken', 'size'] as const
+const SORT_DIRS = ['asc', 'desc'] as const
+const GROUP_FIELDS = ['none', 'date', 'folder'] as const
+
+export type SortField = typeof SORT_FIELDS[number]
+export type SortDir = typeof SORT_DIRS[number]
+export type GroupField = typeof GROUP_FIELDS[number]
+
+/** How the photos on screen are arranged. */
+export interface GalleryOrder { sortField: SortField; sortDir: SortDir; groupBy: GroupField }
+
+// Oldest first: a capture-date view reads as a timeline running forwards.
+export const DEFAULT_ORDER: GalleryOrder = { sortField: 'dateTaken', sortDir: 'asc', groupBy: 'date' }
+
+/** The gallery of all folders and an open folder are arranged each its own way. */
+export interface GalleryOrders { gallery: GalleryOrder; folder: GalleryOrder }
+
+function asOrder(stored: unknown): GalleryOrder {
+  const value = (stored ?? {}) as Record<string, unknown>
+  const pick = <T,>(known: readonly T[], part: unknown, initial: T) => (known.includes(part as T) ? part as T : initial)
+  return {
+    sortField: pick(SORT_FIELDS, value.sortField, DEFAULT_ORDER.sortField),
+    sortDir: pick(SORT_DIRS, value.sortDir, DEFAULT_ORDER.sortDir),
+    groupBy: pick(GROUP_FIELDS, value.groupBy, DEFAULT_ORDER.groupBy)
+  }
+}
+
+/** Reads back the stored orders; whatever is missing or unknown is as on the first start. */
+export function parseOrders(stored: string | null): GalleryOrders {
+  let value: Partial<Record<keyof GalleryOrders, unknown>> | null = null
+  try { value = JSON.parse(stored ?? 'null') } catch { /* a broken record is no record */ }
+  return { gallery: asOrder(value?.gallery), folder: asOrder(value?.folder) }
+}
 
 export interface FileGroup { label: string; files: MediaFile[] }
 
@@ -59,6 +89,17 @@ export function sortFiles(files: MediaFile[], field: SortField, dir: SortDir): M
 
   const ordered = keyed.map(entry => entry.file)
   return undated.length ? ordered.concat(undated) : ordered
+}
+
+/**
+ * The newest of sorted files when the order has it last, or null when the list starts with it
+ * or is not in the order of a date. A file with no date, kept after the rest, is not the newest.
+ */
+export function newestAtEnd(sorted: MediaFile[], field: SortField, dir: SortDir): MediaFile | null {
+  if (dir !== 'asc' || (field !== 'dateTaken' && field !== 'modified')) return null
+  for (let i = sorted.length - 1; i >= 0; i--)
+    if (Number(sortKey(sorted[i], field)) > 0) return sorted[i]
+  return null
 }
 
 /**
